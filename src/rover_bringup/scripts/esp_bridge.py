@@ -5,7 +5,7 @@ import time
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
-from std_msgs.msg import Bool, Float32
+from std_msgs.msg import Bool, Float32, String
 
 from bridge import Bridge, LiftState
 from kinematics import twist_to_steer_deg
@@ -49,6 +49,7 @@ class EspBridge(Node):
         self.warning_pub = self.create_publisher(Bool, "/rover/warning", 10)
         self.brake_pub = self.create_publisher(Bool, "/rover/brake", 10)
         self.link_pub = self.create_publisher(Bool, "/rover/esp_link_ok", 10)
+        self.debug_pub = self.create_publisher(String, "/rover/master_debug", 10)
 
         self.imu_pub = self.create_publisher(Imu, "/imu", 10)
         self.gps_pub = self.create_publisher(NavSatFix, "/gps/fix", 10)
@@ -88,6 +89,10 @@ class EspBridge(Node):
                 if parsed is not None:
                     self.mode = parsed
                     self.mode_time = time.time()
+            elif kind == "DEBUG":
+                msg = String()
+                msg.data = fields[0]
+                self.debug_pub.publish(msg)
 
     def publish_battery(self, fields):
         if len(fields) != 1:
