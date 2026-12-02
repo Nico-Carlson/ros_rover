@@ -31,7 +31,7 @@ install(FILES ../../protocol/bridge.py ../../protocol/protocol.py ../../protocol
   DESTINATION lib/${PROJECT_NAME}
 )
 
-install(PROGRAMS scripts/gps_covariance.py scripts/odom_covariance.py scripts/scan_gate.py scripts/sim_lift_signal.py scripts/boundary_canvas.py scripts/roam.py scripts/control_panel.py scripts/us_to_range.py scripts/esp_bridge.py
+install(PROGRAMS scripts/gps_covariance.py scripts/odom_covariance.py scripts/scan_gate.py scripts/sim_lift_signal.py scripts/boundary_canvas.py scripts/roam.py scripts/control_panel.py scripts/us_to_range.py scripts/esp_bridge.py scripts/heading_node.py scripts/heading_fit.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
