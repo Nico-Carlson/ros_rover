@@ -1,6 +1,6 @@
 import math
 
-from heading_fit import fit_heading, latlon_to_en, pin_to_odom
+from heading_fit import fit_heading, latlon_to_en, pin_to_odom, step_toward
 
 
 def test_no_data_returns_guess():
@@ -37,3 +37,11 @@ def test_pin_to_odom():
     x, y = pin_to_odom((10, 0), math.pi / 2, (0, 0))
     assert math.isclose(x, 0, abs_tol=1e-9)
     assert math.isclose(y, -10)
+
+
+def test_step_toward():
+    assert step_toward((0, 0), (3, 4)) == (3, 4)
+
+    x, y = step_toward((10, 0), (110, 0))
+    assert math.isclose(x, 30)
+    assert math.isclose(y, 0)
