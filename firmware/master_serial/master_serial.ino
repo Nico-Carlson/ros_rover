@@ -323,10 +323,11 @@ void loop() {
 #if DEBUG_PRINT
   if (now - last_print_ms >= 200) {
     last_print_ms = now;
-    Serial.printf("# fresh=%d speed=%.2f dac=%u rev=%d brake=%d settling=%d auto=%d manual_dac=%d mbrake=%d steer=%d lift=%d danger=%d warn=%d stale=%d lift_nd=%d\n",
-                  fresh, speed, safe.throttle_dac, safe.reverse, safe.brake,
-                  guard.settling, mode.autonomous, manual_dac, manual_brake, steer_us, (int)lift_cmd,
-                  danger, warning, link_stale, lift_not_down);
+    Serial.printf("# drive: fresh=%d speed=%.2f dac=%u rev=%d brake=%d settling=%d auto=%d manual_dac=%d mbrake=%d\n",
+              fresh, speed, safe.throttle_dac, safe.reverse, safe.brake,
+              guard.settling, mode.autonomous, manual_dac, manual_brake);
+    Serial.printf("# misc: steer=%d lift=%d danger=%d warn=%d stale=%d lift_nd=%d\n",
+              steer_us, (int)lift_cmd, danger, warning, link_stale, lift_not_down);
     Serial.printf("# pulses us: steer=%d thr=%d lift=%d rev=%d mode=%d (0 = no signal)\n",
               steer_w, thr_w, lift_w, rev_w, mode_w);
   }
