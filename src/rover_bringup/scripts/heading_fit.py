@@ -28,3 +28,12 @@ def latlon_to_en(lat, lon, start_lat, start_lon):
         math.radians(lon - start_lon) * EARTH_RADIUS * math.cos(math.radians(start_lat))
     )
     return east, north
+
+
+def pin_to_odom(pin_en, heading, start_xy):
+    """Pin (east, north from the start) -> (x, y) in the odom frame."""
+    e, n = pin_en
+    c, s = math.cos(heading), math.sin(heading)
+    x = start_xy[0] + c * e + s * n
+    y = start_xy[1] - s * e + c * n
+    return x, y

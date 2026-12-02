@@ -1,6 +1,6 @@
 import math
 
-from heading_fit import fit_heading, latlon_to_en
+from heading_fit import fit_heading, latlon_to_en, pin_to_odom
 
 
 def test_no_data_returns_guess():
@@ -25,3 +25,15 @@ def test_latlon_to_en():
     east, north = latlon_to_en(48.0, -113.999, 48.0, -114.0)
     assert math.isclose(east, 74.5, abs_tol=0.5)
     assert math.isclose(north, 0.0, abs_tol=0.01)
+
+
+def test_pin_to_odom():
+    # Odom x points north, so a pin 30 m north is straight ahead
+    x, y = pin_to_odom((0, 30), math.pi / 2, (5, 2))
+    assert math.isclose(x, 35)
+    assert math.isclose(y, 2)
+
+    # A pin 10 m east is then to the right (negative y)
+    x, y = pin_to_odom((10, 0), math.pi / 2, (0, 0))
+    assert math.isclose(x, 0, abs_tol=1e-9)
+    assert math.isclose(y, -10)
