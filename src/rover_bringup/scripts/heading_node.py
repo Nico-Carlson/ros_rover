@@ -7,6 +7,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import NavSatFix
 from std_msgs.msg import Float32
+from std_msgs.msg import Float64MultiArray
 
 from heading_fit import fit_heading, latlon_to_en
 
@@ -23,6 +24,7 @@ class HeadingNode(Node):
             NavSatFix, "/gps/fix", self.on_gps, qos_profile_sensor_data
         )
         self.pub = self.create_publisher(Float32, "/heading_estimate", 10)
+        self.state_pub = self.create_publisher(Float64MultiArray, "/heading_state", 10)
 
     def on_odom(self, msg):
         p = msg.pose.pose.position
@@ -44,6 +46,10 @@ class HeadingNode(Node):
             )
         angle = math.degrees(fit_heading(self.pairs))
         self.pub.publish(Float32(data=angle))
+        # heading (rad), start x, start y, start lat, start lon
+        self.state_pub.publish(
+            Float64MultiArray(data=[math.radians(angle), *self.start])
+        )
 
 
 def main():
