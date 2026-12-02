@@ -16,3 +16,15 @@ def fit_heading(pairs, guess=0.0, prior_dist=10.0):
         s += ox * n - oy * e  # how far GPS is turned from odom (cross)
 
     return math.atan2(s, c)
+
+
+EARTH_RADIUS = 6378137.0  # meters
+
+
+def latlon_to_en(lat, lon, start_lat, start_lon):
+    """Meters east and north of the start point."""
+    north = math.radians(lat - start_lat) * EARTH_RADIUS
+    east = (
+        math.radians(lon - start_lon) * EARTH_RADIUS * math.cos(math.radians(start_lat))
+    )
+    return east, north
