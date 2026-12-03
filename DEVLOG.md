@@ -639,3 +639,49 @@ Localization and navigation
 - Sim: 20 m hops failed to plan; 8 m worked. Pin run NOT successful: LIDAR saw nothing (all rays inf), odom froze near y=21 while wheel odom reached y=58.
 - Do not run `goal_node` on the real rover yet. Field tests need LIDAR-visible objects along the route (not a large clear area).
 - Next: GPS wiring (no bytes arriving).
+
+## 15. Next session checklist
+
+Goal: GPS sending data, sensor ESP talking to the Pi. NO autonomous driving this session.
+
+### Safety setup
+- [ ] Never have ESP USB and its Pi UART wires connected together
+- [ ] Reseat loose connectors (MPU6050, lift, ch5)
+
+### A. GPS wiring (no bytes arrived 2026-11-19)
+- [ ] Trace both signal wires; write down the actual ESP pins
+- [ ] Module TX goes to ESP RX (sketch last had RX 33 / TX 35; pin map in 8.7 may be stale)
+- [ ] Power on: measure module VCC to GND
+- [ ] Measure module TX to GND (idle should be about 3 V)
+- [ ] Power off: continuity from module TX to the ESP RX pin, and GND to GND
+- [ ] Match sketch pin defines to the wiring, flash, check that characters arrive
+- [ ] Note whether sentences start `$GPGGA` or `$GNGGA` (sketch assumes GP)
+- [ ] Outdoors: wait for a fix
+
+### B. Sensor ESP to Pi (`/dev/ttyAMA2`)
+- [ ] Find the sensor sketch's Pi TX/RX pins and confirm the Pi UART2 header pins before wiring
+- [ ] Wire TX to RX, RX to TX, common GND
+- [ ] On the Pi: `git fetch`, `git switch heading-estimate`, `git pull`, build `rover_bringup`
+- [ ] Master flashed with `DEBUG_PRINT 0`
+- [ ] Rover still at power-up (gyro bias takes about 2 s)
+- [ ] Run `esp_bridge` with `master_port:=/dev/ttyAMA0 sensor_port:=/dev/ttyAMA2`
+- [ ] `/lift_down` true with lift down, false with lift up
+- [ ] `/battery_voltage` matches the multimeter
+- [ ] `/imu`: about 50 Hz, accel about 9.8 at rest, gyro near 0, left turn gives positive z
+- [ ] `/gps/fix` publishes outdoors
+
+### C. Record GPS data (if A and B pass)
+- [ ] `ros2 bag record /gps/fix /imu` with the rover still outdoors for 10 minutes
+- [ ] Second recording while moving it along a known straight line (manual, safe area)
+- [ ] Note the location, sky/tree cover and satellite count
+
+### D. If time remains
+- [ ] Check whether `sllidar_ros2` in `~/rover_ws_old/src` builds and publishes `/scan`
+- [ ] Measure the max steering angle
+
+### Before leaving the rover
+- [ ] Write results here, including what failed
+- [ ] Commit and push from whichever machine changed
+
+
+2026-12-03 results. Sensor ESP -> Pi link VERIFIED on /dev/ttyAMA2 (sensor Serial/UART0, GPIO 1/3, 115200). Bridge opened both ports. /lift_down follows the lift. /battery_voltage reads 40.3 V (multimeter check pending). /imu 50.003 Hz, std dev 0.00004 s, gyro at rest within ±0.002, left turn gives positive z. Accel magnitude at rest about 11.3 vs 9.8 (about 15% high, scale or range setting to check). Pi pulled serial-protocol (3 commits); rover_bringup rebuild not confirmed; master_serial.ino change not flashed. GPS parked (module problems, no bytes 2026-11-19). Sections A and C skipped.
