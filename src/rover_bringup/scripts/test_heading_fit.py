@@ -43,5 +43,5 @@ def test_step_toward():
     assert step_toward((0, 0), (3, 4)) == (3, 4)
 
     x, y = step_toward((10, 0), (110, 0))
-    assert math.isclose(x, 30)
+    assert math.isclose(x, 18)
     assert math.isclose(y, 0)

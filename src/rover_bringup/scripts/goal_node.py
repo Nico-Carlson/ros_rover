@@ -24,6 +24,8 @@ class GoalNode(Node):
         self.client = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.create_subscription(Odometry, "/odometry/local", self.on_odom, 10)
         self.create_subscription(Float64MultiArray, "/heading_state", self.on_state, 10)
+        self.best = math.inf  # closest we've been to the pin
+        self.stalls = 0  # finished hops without getting closer
 
     def on_odom(self, msg):
         p = msg.pose.pose.position
@@ -35,6 +37,7 @@ class GoalNode(Node):
         heading, x0, y0, lat0, lon0 = msg.data
         pin_en = latlon_to_en(self.pin_lat, self.pin_lon, lat0, lon0)
         pin = pin_to_odom(pin_en, heading, (x0, y0))
+        self.pin = pin
 
         if math.dist(self.here, pin) < 5.0:  # close enough for GPS
             self.arrived = True
@@ -45,7 +48,7 @@ class GoalNode(Node):
 
         target = step_toward(self.here, pin)
         # Only re-send if the target has moved noticeably
-        if self.sent and math.dist(target, self.sent) < 3.5:
+        if self.sent and math.dist(target, self.sent) < 1.5:
             return
         if not self.client.server_is_ready():
             self.get_logger().warn("Nav2 not ready")
@@ -60,13 +63,17 @@ class GoalNode(Node):
         goal.pose.header.frame_id = "odom"
         goal.pose.pose.position.x = target[0]
         goal.pose.pose.position.y = target[1]
-        goal.pose.pose.orientation.w = 1.0
+        # Face the way we're travelling when we arrive
+        yaw = math.atan2(target[1] - self.here[1], target[0] - self.here[0])
+        goal.pose.pose.orientation.z = math.sin(yaw / 2)
+        goal.pose.pose.orientation.w = math.cos(yaw / 2)
         self.get_logger().info(f"Goal x={target[0]:.1f} y={target[1]:.1f}")
         self.future = self.client.send_goal_async(goal)
         self.future.add_done_callback(lambda f: self.on_accept(f, seq))
 
     def on_accept(self, future, seq):
         handle = future.result()
+        self.get_logger().info(f"Accepted: {handle.accepted}")
         if not handle.accepted:
             self.sent = None
             return
@@ -75,11 +82,24 @@ class GoalNode(Node):
             handle.cancel_goal_async()
             return
         self.result_future = handle.get_result_async()
-        self.result_future.add_done_callback(lambda f: self.on_done(seq))
+        self.result_future.add_done_callback(lambda f: self.on_done(f, seq))
 
-    def on_done(self, seq):
+    def on_done(self, future, seq):
+        result = future.result()
+        self.get_logger().info(
+            f"Finished: status {result.status}, error {result.result.error_code}"
+        )
         if seq == self.seq:  # newest goal ended, so allow another
             self.sent = None
+            dist = math.dist(self.here, self.pin)
+            if dist < self.best - 1.0:
+                self.best = dist
+                self.stalls = 0
+            else:
+                self.stalls += 1
+            if self.stalls >= 3:
+                self.arrived = True  # stops any further goals
+                self.get_logger().error("No progress toward pin, giving up")
 
 
 def main():

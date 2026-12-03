@@ -575,7 +575,7 @@ limit and eco settings, battery sag, gearing, the large 0.159 m wheel radius). T
 
 Hardware and firmware
 
-- Auto steering: record which way the servo moved for positive z (+ = left expected) and the swing; set `STEER_AUTO_SIGN` to -1 if inverted; measure the real max steer angle.
+- Auto steering: positive z steered left, as expected (recalled from the 2026-11-19 bench, not written down then), so `STEER_AUTO_SIGN` is unchanged. Still to do: record the swing angle and measure the real max steer angle.
 - Auto-mode lift interlock (lift up with `CMD` active must block throttle) and the stale-link hold decision (8.6).
 - Sensor ESP -> Pi link (UART2 `/dev/ttyAMA2` planned; sensor wire pins and header pins unchecked); until then `/lift_down` is false and `scan_gate` blocks all scans.
 - Sensor sketch `IMU` and `GPS` lines are written but mostly unverified. Bench checks needed: IMU axis mapping (move the rover by hand and note which of gx, gy, gz responds and its sign; yaw left should give positive gz), gyro near 0 and accel magnitude near 9.8 at rest, the 13 deg mounting offset not applied to the IMU line, GPS wire pins, whether the module sends `$GPGGA` or `$GNGGA`, whether `TinyGPSCustom` fires once per fix, and the real baud rate.
@@ -598,6 +598,7 @@ Localization and navigation
   Goal tolerance sized to GPS error (5 to 10 m, GUESS). Odom-frame roaming and avoidance do not need heading.
   Magnetometer rejected for now (motor and 36 V wiring interference); dual NEO-6M GPS rejected (baseline too short).
   Sim IMU stays a perfect compass: the sim is not degraded, the flaws are known.
+- Heading estimate (branch `heading-estimate`): `heading_fit.py`, `heading_node.py` and `heading_sim.py` written; node publishes `/heading_estimate` (deg from east, CCW), checked with fake messages only. Sim best case (independent 1.5 m noise, perfect odom, straight drive): 90% of runs within 11 deg at 20 m, 6 deg at 40 m. Not done: goal node (pin -> odom frame), adding to `hardware.launch.py`, real GPS data.
 - Why rf2o produces impossible speeds (the gate only hides it); how rf2o behaves on rough, cluttered forest terrain; a second stuck-detection signal.
 - Realistic sim IMU noise; tune covariances (GPS, rf2o, IMU) against real data; real steer angle for `minimum_turning_radius`; Nav2 behavior when `/scan_filtered` goes silent.
 - Remaining roaming aborts (`Start occupied`, planner timeouts); retest the inflation sliders; sliders reading real values at startup.
@@ -628,3 +629,13 @@ Localization and navigation
 - Terrain from a Gazebo heightmap (USGS elevation) plus a SLAM map of the real site. The Bob Marshall is designated wilderness (motorized equipment is generally barred; check with the Forest Service) and Lubrecht is a UM research forest (ask them).
 - Hall sensors or encoders if rf2o proves weak in a real forest. Making the sim lift controllable (Gazebo joint controller and a bridged command topic).
 - Portfolio: Gazebo cannot run in a browser; use screen-recorded video, a README with an architecture diagram and test results, and the repo link. Decide later whether to make the repo public.
+
+## 14. Session 2026-12-02 (overrides older sections where they differ)
+
+- Laptop distrobox "overlay not supported" error: resolved.
+- `serial-protocol`: added master debug forwarding to `/rover/master_debug` and split the master debug line (split not retested).
+- `heading-estimate` branch: `heading_fit.py` (6 tests passed), `heading_node.py`, `heading_sim.py`, `goal_node.py`, `nav2_params_odom.yaml`.
+- Check `git status` and push: latest `goal_node` changes (logging, 8 m hops, give-up check, odom watchdog) are not committed. Watchdog is UNTESTED.
+- Sim: 20 m hops failed to plan; 8 m worked. Pin run NOT successful: LIDAR saw nothing (all rays inf), odom froze near y=21 while wheel odom reached y=58.
+- Do not run `goal_node` on the real rover yet. Field tests need LIDAR-visible objects along the route (not a large clear area).
+- Next: GPS wiring (no bytes arriving).

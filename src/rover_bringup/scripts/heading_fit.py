@@ -39,7 +39,7 @@ def pin_to_odom(pin_en, heading, start_xy):
     return x, y
 
 
-def step_toward(here, target, max_dist=20.0):
+def step_toward(here, target, max_dist=8.0):
     """target if it's close enough, else a point max_dist toward it."""
     dist = math.dist(here, target)
     if dist <= max_dist:
