@@ -1,23 +1,23 @@
 # ROS Rover — Student Handoff
 
-This is the practical starting point for the next student team: setting up a development machine, running the verified simulator, finding the right commands, and choosing safe next steps. It complements (does not replace) the project history and current-state notes.
+New to the rover? Start here. This is the quick tour: how to set up the workspace, run the sim, find the useful commands, and see what still needs doing. The deeper notes are in `NOTES.md` and `DEVLOG.md`.
 
-> **Important status boundary:** The ROS 2 stack and rover are tested in **Gazebo simulation only**. A Raspberry Pi hardware bringup, ROS-to-ESP32 bridge, and current ESP32 firmware are **not implemented as a working system**. Do not expect `sim_nav.launch.py` to control the physical rover. Treat every hardware value below as provisional until measured and reviewed.
+> **Quick status (2026-12-03):** The simulation works, and both Pi-to-ESP serial links have been checked on the real rover. The Pi receives lift, IMU, and battery data. The rover has **not** driven autonomously. The RPLIDAR S2 reports health status 2 and its head will not spin; the Pi also logged undervoltage with it plugged in. GPS is parked because no data has arrived. Don't treat the sim launch as a real-rover launch.
 
 ## Start here
 
-Read these in order:
+If you only have a minute, read `NOTES.md` first. For more detail:
 
 1. `README.md` — overview, architecture, simulation setup, and navigation behavior.
 2. `NOTES.md` — current state, known problems, measurements, and quick reference. Check this first when in doubt about whether a value is a placeholder.
 3. `DEVLOG.md` — detailed decisions and history. It is intentionally long; search it for the topic you are working on.
-4. This guide — workstation setup, command reference, workflow, and handoff priorities.
+4. This guide — setup, useful commands, and the next hardware checks.
 
-The repository is `Nico-Carlson/ros_rover`, default branch `main`. The local colcon workspace used in examples is `~/rover_ws`.
+The workspace used in the examples is `~/rover_ws`.
 
 ## What the project is
 
-An Ackermann-steered outdoor rover concept for forest navigation and data collection. The intended features are point-to-point navigation, roaming inside an operator-drawn boundary, and eventually stuck detection/recovery. The repository currently implements the robot model, Gazebo simulation, localization, SLAM, scan gating, simulated Nav2 navigation, boundary roaming, and a Qt control panel.
+It's an Ackermann-steered rover for forest navigation and data collection. The sim has point-to-point navigation, roaming inside a drawn boundary, localization, SLAM, scan gating, and a Qt control panel. Stuck detection is still on the someday list.
 
 High-level simulated data flow:
 
@@ -31,37 +31,28 @@ RViz + boundary_canvas + roam + control_panel -> operator boundary patrol
 
 `base_footprint` is the ground-level navigation frame; `base_link` is above it. The simulated LIDAR is on a lift and only sees a horizontal slice. Navigation is designed to run with the lift fully lowered. Ackermann steering cannot rotate in place.
 
-## Supported development environment
+## What to use to run the sim
 
-### Recommended: Ubuntu 24.04 + ROS 2 Jazzy
+### Best bet: Ubuntu 24.04 + ROS 2 Jazzy
 
 The project dependencies and simulation have been exercised on Ubuntu 24.04 with ROS 2 Jazzy and Gazebo Harmonic. A native Ubuntu 24.04 workstation is the most predictable setup.
 
 - **Linux:** use Ubuntu 24.04 directly, or a Linux container/distrobox configured with GUI access if you already know how to maintain one.
 - **Windows/macOS:** the project does not have a verified native Windows/macOS setup. The most reliable route is an Ubuntu 24.04 VM with adequate graphics support, or SSH into a separate Ubuntu 24.04 development computer. WSL2/desktop forwarding and native ROS alternatives have not been tested with this Gazebo/RViz project; use them only if you can troubleshoot graphics and DDS yourself.
-- **Raspberry Pi:** hardware integration is unfinished. The Pi should not be treated as a supported place to run this complete simulation. First get the simulation working on Ubuntu, then validate the exact Pi OS, ROS packages, CPU load, and launch composition as a separate task.
+- **Raspberry Pi:** the real serial links work, but autonomous driving is not ready. The current blockers and next checks are listed below and in `NOTES.md`.
 
 Install ROS 2 Jazzy for Ubuntu 24.04 by following the official [Jazzy installation guide](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html), including the desktop variant for RViz. Install Gazebo Harmonic and the ROS/Gazebo integration using the official [Gazebo installation guide](https://gazebosim.org/docs/harmonic/ros_installation/). Use the official instructions rather than mixing ROS distributions or Gazebo releases.
 
 ### Set up the workspace (development computer)
 
-Commands below assume a bash-compatible terminal and Ubuntu 24.04. If using zsh, replace `setup.bash` with `setup.zsh`. Install Git, rosdep, and colcon if they are not already present:
+Commands below assume a bash-compatible terminal and Ubuntu 24.04. If using zsh, replace `setup.bash` with `setup.zsh`. Install rosdep and colcon if they are not already present:
 
 ```bash
 sudo apt update
-sudo apt install -y git python3-rosdep python3-colcon-common-extensions
+sudo apt install -y python3-rosdep python3-colcon-common-extensions
 ```
 
-Create the workspace and clone both the project and its external rf2o dependency:
-
-```bash
-mkdir -p ~/rover_ws/src
-cd ~/rover_ws/src
-git clone https://github.com/Nico-Carlson/ros_rover.git
-git clone -b ros2 https://github.com/MAPIRlab/rf2o_laser_odometry.git
-```
-
-`rf2o_laser_odometry` is not included in this repository; it must be a sibling package under the workspace `src` directory. Resolve dependencies and build:
+Copy the project folder from the school drive into `~/rover_ws`. Check that it contains `src/`, `protocol/`, and `firmware/`. The separately supplied `rf2o_laser_odometry` package needs to be at `~/rover_ws/src/rf2o_laser_odometry`.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -101,7 +92,7 @@ On the Pi, find its address and confirm SSH is installed/enabled:
 hostname -I
 ```
 
-From the development computer, use the Pi's account name and address (never put a password in a command or commit it):
+From the development computer, use the Pi's account name and address. Don't put a password in a command:
 
 ```bash
 ssh <pi-user>@<pi-ip-address>
@@ -131,7 +122,7 @@ The full launch starts Gazebo, simulated sensors, scan gating, rf2o odometry, bo
 gz sim -g
 ```
 
-In RViz, use **2D Goal Pose** for point-to-point navigation. For patrol: press **New Boundary** in the control panel; set RViz Fixed Frame to `map`; use **Publish Point** to click at least three corners and close within 3 m of the first point; wait for `roam` to report that it loaded the boundary; then press **Start Patrol**. **Stop Patrol** cancels the goal. The generated `boundary.yaml` is local runtime data and is git-ignored; do not assume it is tracked.
+In RViz, use **2D Goal Pose** for point-to-point navigation. For patrol: press **New Boundary** in the control panel; set RViz Fixed Frame to `map`; use **Publish Point** to click at least three corners and close within 3 m of the first point; wait for `roam` to report that it loaded the boundary; then press **Start Patrol**. **Stop Patrol** cancels the goal. `boundary.yaml` is generated local runtime data.
 
 Manual keyboard driving is for simulation only and only when Nav2 has no active goal:
 
@@ -170,15 +161,15 @@ Run ROS CLI commands in a terminal that has sourced both `/opt/ros/jazzy/setup.b
 
 ```bash
 cd ~/rover_ws
-git status --short
-git switch -c descriptive-feature-name
+pwd
+ls src
 colcon build --packages-select rover_bringup
 source install/setup.bash
 colcon test --packages-select rover_bringup
 colcon test-result --all --verbose
 ```
 
-Use `rover_description` in place of `rover_bringup` for model/world/RViz edits. Run tests that exist for the package you changed; test coverage is limited. Follow the repository's branch/PR conventions below before integrating work.
+Use `rover_description` in place of `rover_bringup` for model/world/RViz edits. Run the tests that exist for the package you changed; coverage is limited.
 
 ### ROS graph, topics, and messages
 
@@ -254,43 +245,37 @@ pgrep -af 'gz sim|parameter_bridge|robot_state_publisher|ekf_node'
 
 Only after identifying the specific stale process, stop its PID with `kill <PID>`. Avoid broad `pkill -f` commands: they can match unrelated processes. Restart from a clean simulation for tests that compare positions; both EKFs initialize at `(0, 0)`.
 
-## Known limitations and gotchas
+## The bits that still need work
 
-- **No physical control path yet:** Pi bridge and working new ROS-era firmware are not in this repo. Do not connect test commands to motors or treat simulation-only launch files as a real-robot bringup.
-- **Unverified hardware:** physical sensor models, pin assignments, lift travel, mounting positions, mass, steering limits, and wiring need direct confirmation. `NOTES.md` marks values and guesses.
-- **No reliable real heading source identified:** the simulated IMU is idealized; GPS fusion on real hardware needs a valid heading strategy and testing.
-- **Real rover has no wheel encoders:** simulated wheel/joint odometry is not the hardware source. Current localization uses rf2o laser odometry and IMU; hardware behavior is untested.
-- **LIDAR blind zone:** the 2D scan misses obstacles below its scan plane. Ultrasonic support is currently simulated; the real sensor-to-ROS path is missing.
-- **Failsafe behavior is unfinished:** the simulated Gazebo plugin holds the last velocity command until another arrives. Physical firmware must have an independently tested command-timeout watchdog and emergency-stop behavior before driving.
-- **`/scan_filtered` silence:** Nav2's behavior when the gated scan disappears needs explicit testing and safe handling.
-- **rf2o can spike or fail in empty scenes:** the covariance gate filters implausible simulated speeds, with placeholder limits. Validate in varied scenes and on the target hardware.
-- **Pi performance unknown:** CPU, memory, timing, clean build, and Nav2/rf2o load have not been measured on the Pi.
-- **Localization is sensitive to launch order and stale processes:** Nav2 may start before odometry/TF is ready. Check graph, transforms, and lifecycle state before debugging higher layers.
-- **SLAM and EKF workflows conflict:** only run one publisher of `map -> odom` at a time.
-- Do not change `nav2_params.yaml` by removing blocks based on assumptions; the custom Nav2 launch exists for a reason. Check the launch and parameters together.
+- The simulation is the only place autonomous navigation has been tested. Nothing has driven autonomously on the real rover.
+- The Pi bridge and both ESP32 sketches are in place. Master and sensor serial links were checked on the rover; `/lift_down`, `/imu`, and `/battery_voltage` were seen on the Pi.
+- The RPLIDAR S2 reports health status 2 and its head does not spin. The Pi logged undervoltage while it was plugged in. Neither cause is known yet.
+- GPS is parked: no data arrived on the pins tried so far. The IMU is publishing, but its acceleration magnitude at rest is about 11.3 instead of 9.8; battery voltage needs a multimeter check.
+- The real rover has no wheel encoders. rf2o and the navigation stack have only been exercised in simulation; Pi performance and field behavior are unknown.
+- Ultrasonic integration on the real rover is not done. The costmap range layer currently uses simulated data.
+- Don't send drive commands during hardware checks unless the rover is safely on blocks and motor power is handled deliberately. The auto-mode lift interlock and auto throttle/reverse/brake tests are still open.
+- `/scan_filtered` silence needs a safe response. SLAM and the dual-EKF workflow both publish `map -> odom`, so don't run them together.
+- Keep `nav2_params.yaml` and the custom Nav2 launch together; don't remove parameter blocks based on a guess.
 
-## Suggested next steps
+## What to do next
 
-Work in this order; keep simulation milestones separate from physical-robot claims.
+If you're picking this up, start with the LIDAR and power problem:
 
-1. **Every student gets the simulation running.** Follow workstation setup, build dependencies, run `sim_nav`, verify `/scan_filtered`, `/odometry/local`, and Nav2 lifecycle readiness, then try one RViz goal and a drawn boundary.
-2. **Choose a small issue and learn the workspace workflow.** Create a descriptive branch, change one package, build it, run the relevant simulation/checks, and open a PR. Keep `NOTES.md` accurate when a status or known issue changes; reserve detailed decisions for `DEVLOG.md`.
-3. **Resolve hardware facts before coding the bridge.** Confirm the actual Pi OS/ROS support, ESP32 board variants and pin maps, RC override channel, sensor SKUs, lift travel, battery/power, and physical measurements. Record measured values separately from assumptions.
-4. **Design and bench-test the manual/failsafe firmware first.** The devlog's proposed approach is manual control with a physical RC override that remains authoritative if the Pi fails; verify it with wheels off the ground. Add nonblocking communication, link heartbeat, command timeout, motor/brake safe state, and an independent emergency stop before any autonomous motion.
-5. **Build the Pi bridge only after interfaces are agreed.** Specify the serial framing, checksum, units, timeouts, topics, and ownership of `cmd_vel`, lift state, and sensor topics. The proposed plain-UART/text protocol is not finalized. Do not invent pin maps or treat old sketches as proven.
-6. **Create a hardware launch separate from simulation.** Keep Gazebo bridges, `sim_lift_signal.py`, `gps_covariance.py`, and `us_to_range.py` out of the physical launch. Make missing lift-down/sensor data fail safe; test behavior with deliberately disconnected links.
-7. **Measure and tune on recorded data.** Validate IMU/GPS/rf2o timing and covariances, turning radius, speed/stop distance, costmaps, and CPU load. Establish a controlled outdoor test plan and low-speed limits before navigation tests.
-8. **Revisit deferred features.** Stuck detection/recovery was deliberately skipped for now. Also address scan-silence behavior, startup parameter loading for the control panel, and the real-world heading source after the basic hardware path is safe.
+1. Measure 5 V at the LIDAR power cable under load, try another micro-USB power cable, and repeat the power-only check. If health status stays at 2, suspect a faulty unit.
+2. Track down the Pi undervoltage warning, with and without the LIDAR connected.
+3. Once the scanner works, add its driver to `hardware.launch.py` and confirm `/scan` uses `lidar_link`.
+4. With the rover safely on blocks and motor power off, check steering direction/swing, then test the auto-mode lift interlock and auto throttle/reverse/brake.
+5. Compare `/battery_voltage` with a multimeter and check the IMU scale. GPS can wait; it hasn't produced data yet.
+6. Only after those checks, work toward slow field tests. Keep uncertain measurements marked as guesses in `NOTES.md` and record results, including the failed attempts, in `DEVLOG.md`.
 
-## Contribution and maintenance workflow
+## When you change something
 
-- Keep `main` usable; use one descriptive branch per change, e.g. `hardware-launch` or `scan-timeout`. Do not use phase-number branch names.
-- Make small commits as working steps are completed. Push the branch and open a PR for review; do not assume a change was committed without checking `git status`/`git diff`.
-- Tag completed milestones before deleting a branch. Existing tags and merged branches are documented in `DEVLOG.md`.
-- After source changes, rebuild the affected package because ROS launches the installed copy. Re-source the workspace after each build.
+- Change one package at a time, then rebuild it and run the checks that exist for it.
+- After a build, re-source the workspace before launching. ROS usually runs the installed copy, not the source file you just edited.
+- Keep `NOTES.md` quick and current. Put the longer reasoning and test history in `DEVLOG.md`.
+- Mark guesses as guesses. Don't turn an unmeasured hardware value into a fact.
 - New executable scripts belong in `src/rover_bringup/scripts/`, must be executable, and must be added to `src/rover_bringup/CMakeLists.txt` for installation.
 - After changing the xacro, build `rover_description` before testing it; package lookup resolves installed files. Define xacro properties/macros before use and verify XML remains inside its `<robot>` or `<world>` root.
-- Never convert an uncertain measurement or firmware guess into documented fact. Update the quick status in `NOTES.md` and the reasoning/history in `DEVLOG.md` when work changes the project state.
 
 ## Where to look in the code
 

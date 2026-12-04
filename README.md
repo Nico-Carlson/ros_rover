@@ -237,10 +237,11 @@ The real rover is expected to use a Raspberry Pi 5, two ESP32 boards, an RPLIDAR
 
 ## Project documentation
 
+- `HANDOFF.md`: setup, command reference, current hardware blockers, and next checks.
 - `NOTES.md`: current state, how to run things, gotchas, and placeholder values.
 - `DEVLOG.md`: full engineering record with every step, test result, and decision.
 
-For the latest test results and next steps, see `NOTES.md` and the handoff at the end of `DEVLOG.md`.
+For the latest quick status, see `NOTES.md`; for the next hardware checks, see `HANDOFF.md`.
 
 ## License
 
