@@ -1,7 +1,7 @@
 # Rover Notes (quick reference)
 
-Current state of the project for people working on it. For the full history, decisions and step-by-step instructions (and what to
-paste into a new chat), see `DEVLOG.md`. For the public overview, see `README.md`. Last updated 2026-12-03.
+Current state of the project for people working on it. For the full history, decisions, test results and technical procedures, see
+`DEVLOG.md`. For the project overview, see `README.md`. Last updated 2026-12-03.
 
 ## What this is
 
@@ -57,10 +57,10 @@ Open hardware problems (2026-12-03):
 
 Open:
 
-- Stuck detector + recovery: skipped for now (decided); the roaming branch was merged without it.
+- Stuck detector + recovery: skipped for now (decided); roaming currently has no recovery behavior.
 - Sliders reading real values at startup (they start at values hard-coded in `control_panel.py`).
 - Behavior when `/scan_filtered` goes silent (Nav2 would look like "no obstacles").
-- Real heading source for GPS fusion on hardware (the sim IMU is a perfect compass). A design and `heading-estimate` branch code exist (see DEVLOG section 10 and 14); none of it has run on hardware.
+- Real heading source for GPS fusion on hardware (the sim IMU is a perfect compass). A design and heading-estimate code exist (see DEVLOG sections 10 and 14); none of it has run on hardware.
 - Realistic sim IMU noise; tune covariances against real data.
 - Hardware: the problems above, the auto-mode tests, the RPLIDAR driver in `hardware.launch.py`, field testing.
 
@@ -101,7 +101,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 
 - Panel (PyQt5) opens with `sim_nav`. Buttons: New Boundary, Start Patrol, Stop Patrol. Mode toggle (Point to point / Boundary) only greys out those buttons; it does not stop a running patrol.
 - Draw a boundary: press New Boundary (stops patrol, clears the old shape), set RViz Fixed Frame to `map`, use "Publish Point" for 3+ corners, click within 3 m of the first point to close. It saves
-  `config/boundary.yaml` (git-ignored) and announces `/boundary_closed`; roam reloads it. Wait for roam to print `Loaded boundary with N corners`, then press Start Patrol.
+  `config/boundary.yaml` (local-only) and announces `/boundary_closed`; roam reloads it. Wait for roam to print `Loaded boundary with N corners`, then press Start Patrol.
 - The green canvas slab is hidden until you press New Boundary and disappears when the polygon closes, so press New Boundary first even on a fresh start (Publish Point needs the slab to land on).
 - Roam starts without a boundary file (warns); Start Patrol answers "No boundary yet" until one exists.
 - Services: `/start_patrol`, `/stop_patrol` (Trigger, on `roam`), `/clear_boundary` (Empty, on `boundary_canvas`). Topics: `/boundary_closed`, `/patrol_status` (String, 1 Hz: state, goals
@@ -122,7 +122,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 - Latest run: 34 succeeded, 5 aborted, 4 "Failed to make progress". Remaining aborts: cancels (watchdog), "Start occupied" next to trees, occasional planner timeouts.
 - Gazebo server-only (`-s`) gained only ~2% in `/scan` rate; kept for convenience.
 - "Failed to make progress" mid-route: the behavior tree clears the local costmap and retries, usually recovering. Cause unknown (a stale costmap obstacle is a guess).
-- `yaw_goal_tolerance` is 3.14 (committed). The heading hypothesis behind it is UNSUPPORTED by testing.
+- `yaw_goal_tolerance` is 3.14. The heading hypothesis behind it is UNSUPPORTED by testing.
 
 ## Environment quirks
 
@@ -146,7 +146,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 - A sensor numbered `odom1` with no `odom0` is ignored by robot_localization. Number from 0.
 - A stale launch causes odd symptoms (old GUI, wheels stacked at the origin). Check `ros2 node list`.
 - Do not delete blocks from `nav2_params.yaml` assuming they are unused: our own `nav2.launch.py` replaces the stock one because the stock one starts the docking server and aborts when it fails.
-- Check `git log` / `git diff` before assuming a change is not committed.
+- Check the current source files before assuming a change is missing.
 - Known harmless warnings: EKF `Failed to meet update rate!` (watch on the Pi), `/rf2o_laser_odometry` listed twice, `controller_server.verbose not found`, one-time `Invalid frame ID "odom"`
   if Nav2 starts before the EKF, `/cmd_vel_teleop` in the topic list, rf2o `Waiting for laser_scans....`.
 - Sim runs slow (Gazebo real-time factor ~52 to 55%, `/scan` ~6.7 Hz). Not representative of the Pi.
@@ -191,7 +191,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 - 2026-11-19: lift interlock fixed and verified on the bench (manual mode). Sensor pins verified. Auto-mode interlock untested.
 - 2026-11-19: sensor sketch sends IMU (50 Hz), LIFT (10 Hz), BAT (1 Hz) and GPS (per GGA). Verified on the Pi 2026-12-03: LIFT, BAT, IMU. GPS still gives no data.
 - Auto steering: positive `CMD` turn rate steered left (recalled from the 2026-11-19 bench, not written down then), so `STEER_AUTO_SIGN` is unchanged. The swing angle and real max steer angle are NOT measured.
-- Master firmware: the debug forwarding change in `master_serial.ino` (to `/rover/master_debug`) is in the repo but NOT flashed to the master yet.
+- Master firmware: the debug forwarding change in `master_serial.ino` (to `/rover/master_debug`) is in the workspace but NOT flashed to the master yet.
 
 ## Frames and rules
 
@@ -265,20 +265,19 @@ Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` 
 - Why does the RPLIDAR report health status 2 with the head still, and why does the Pi log undervoltage with it plugged in? Next checks: 5 V at the LIDAR power cable under load, a different micro-USB power cable, then suspect the unit.
 - Launch on the Pi: `hardware.launch.py` ran once with the real ports (2026-12-03) but still lacks the RPLIDAR driver and a Nav2 params file without the range layer.
 
-## Repo layout
+## Workspace layout
 
-- Repo: github.com/Nico-Carlson/ros_rover (private), local folder `~/rover_ws`
+- Workspace folder: `~/rover_ws`
 - `src/rover_basics`: ament_python practice package
 - `src/rover_description`: ament_cmake. `urdf/rover.urdf.xacro` (model), `urdf/rover.gazebo.xacro` (Gazebo plugins and sensors), `worlds/rover_world.sdf`, `launch/display.launch.py`, `launch/sim.launch.py`,
   `rviz/rover.rviz` (saved config used by `sim_nav`)
 - `src/rover_bringup`: ament_cmake
-  - `config/`: `slam_mapping.yaml`, `ekf.yaml`, `nav2_params.yaml`, `boundary.yaml` (git-ignored)
+  - `config/`: `slam_mapping.yaml`, `ekf.yaml`, `nav2_params.yaml`, `boundary.yaml` (boundary file is local-only)
   - `launch/`: `slam`, `ekf`, `lidar_odom`, `nav2`, `sim_nav`, `hardware` (Pi), `control` (laptop)
   - `scripts/`: `gps_covariance`, `odom_covariance`, `scan_gate`, `sim_lift_signal`, `boundary_canvas`, `roam`, `control_panel`, `us_to_range`, `esp_bridge`
-- `src/rf2o_laser_odometry`: cloned separately, git-ignored, NOT in this repo. Fetch:
-  `cd ~/rover_ws/src && git clone -b ros2 https://github.com/MAPIRlab/rf2o_laser_odometry.git`, then `colcon build --packages-select rf2o_laser_odometry`
-- `src/sllidar_ros2`: the RPLIDAR driver, copied by hand from `~/rover_ws_old/src` into the Pi's `src/` (vendor code, not committed; consider git-ignoring it like rf2o). Builds; the LIDAR unit itself is faulty or underpowered.
-- Branches: `serial-protocol` (firmware, bridge, Pi link; not merged or tagged yet) and `heading-estimate` (heading fit, `goal_node`; pushed, watchdog untested, do not run on the real rover).
+- `src/rf2o_laser_odometry`: separately supplied dependency; build it with `colcon build --packages-select rf2o_laser_odometry`.
+- `src/sllidar_ros2`: the RPLIDAR driver, copied by hand from `~/rover_ws_old/src` into the Pi's `src/`. Builds; the LIDAR unit itself is faulty or underpowered.
+- Serial firmware, bridge and Pi link are in the workspace. Heading-fit code and `goal_node` are also present; the watchdog is untested, so do not run `goal_node` on the real rover.
 - `protocol/` (not a ROS package): serial protocol (`protocol.py`, `bridge.py`, `kinematics.py`, `cpp/`) with its tests and `SPEC.md`
 - `firmware/master_serial/`, `firmware/sensor_serial/`: the two ESP32 sketches (compile with the Arduino IDE)
 - Measurements live as `xacro:property` values at the top of the xacro. Edit those, not the geometry.

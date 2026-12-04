@@ -1,8 +1,7 @@
 # Rover Project Devlog
 
-Full project history, decisions and instructions, organized for a new reader. `NOTES.md` is the one-page
-current-state sheet; keep both up to date. To start a new chat, paste this file plus the file being edited
-(for firmware also `protocol/SPEC.md` and `protocol/cpp/protocol.h`). Last updated 2026-12-03.
+Full project history, decisions and test notes for the rover. `NOTES.md` is the quick current-state sheet, and
+`README.md` is the project overview. Last updated 2026-12-03.
 
 How to read the labels: **PLACEHOLDER** = a guess, replace with a real value. **UNTESTED ON HARDWARE** = only run
 on the PC or in the sim. **GUESS** / **from memory** / **read from code** say how a claim was obtained. Anything
@@ -57,7 +56,7 @@ now). Mapping is secondary.
 ### Environment (Pi)
 
 - Login shell is bash. zsh was installed 2026-11-19 with the laptop's config copied to `~/.config/zsh/`. zsh only finds it if `~/.zshenv`
-  exists and contains `export ZDOTDIR=$HOME/.config/zsh` (without that file zsh gives a bare prompt and `oh-my-posh: command not found`).
+  exists and contains `export ZDOTDIR=$HOME/.config/zsh` (without that file zsh gives a bare terminal and `oh-my-posh: command not found`).
   oh-my-posh is installed to `~/.local/bin` (official install script). Type `zsh` to use it; `chsh` to make it the default is optional.
 - The copied `.zshrc` sources ROS Jazzy and `~/rover_ws/install/setup.zsh` (errors until the workspace is built; fine now).
 - Port access: `/dev/ttyAMA*` is owned by root, group `dialout`. picocom and the bridge worked from the Pi user's shell; the group membership was not explicitly checked.
@@ -95,39 +94,17 @@ ros2 launch rover_bringup sim_nav.launch.py
 - `vectors.txt` is a shared example list (`ok|line|body`, `bad|line`) read by BOTH test suites so the languages cannot
   drift. Add every new message's examples there; get checksums from `checksum()`, never by hand.
 
-### Git
+### Workspace layout
 
-- `main` always works; one descriptive branch per piece of work (no phase numbers); commit after each working step; merge
-  with `--no-ff` when a branch's goal is done; tag each milestone before deleting a branch.
-- Tags: `robot-model-v1`, `gazebo-sim-v1`, `obstacle-world-v1`, `ultrasonics-v1`, `slam-mapping-v1`,
-  `ekf-localization-v1`, `gps-covariance-v1`, `hardware-matched-ekf-v1`, `scan-gating-v1`, `nav2-sim-v1`,
-  `roaming-and-panel-v1`. Finished branches still exist (all merged); deleting them is optional.
-- `serial-protocol` (firmware, protocol, bridge, launch files) is NOT merged or tagged. The Pi runs this branch. When ready:
-  `git checkout main && git merge --no-ff serial-protocol && git tag serial-protocol-v1 && git push origin main --tags`.
-- Check `git log` / `git diff` before assuming a change is not committed (one edit once went in under the wrong message).
-- Keep the committed sketch values in mind: `ENABLE_OUTPUTS` and `DEBUG_PRINT` in `master_serial.ino` change what a fresh flash does (see 8.2).
-
-### Repo layout
-
-- Repo: github.com/Nico-Carlson/ros_rover (private), local `~/rover_ws` (laptop and Pi).
+- Workspace folder: `~/rover_ws` (laptop and Pi).
 - `src/rover_basics`: ament_python practice package.
-- `src/rover_description` (ament_cmake): `urdf/rover.urdf.xacro` (model), `urdf/rover.gazebo.xacro` (Gazebo plugins and
-  sensors), `worlds/rover_world.sdf`, `launch/display.launch.py`, `launch/sim.launch.py`, `rviz/rover.rviz`.
-  Measurements are `xacro:property` values at the top of the xacro; edit those, not the geometry.
-- `src/rover_bringup` (ament_cmake): `config/` (`slam_mapping.yaml`, `ekf.yaml`, `nav2_params.yaml`, `nav2_params_hardware.yaml`, `boundary.yaml`
-  git-ignored); `launch/` (`slam`, `ekf`, `lidar_odom`, `nav2`, `sim_nav`, `hardware`, `control`); `scripts/`
-  (`gps_covariance`, `odom_covariance`, `scan_gate`, `sim_lift_signal`, `boundary_canvas`, `roam`, `control_panel`,
-  `us_to_range`, `esp_bridge`). Every script must be in `install(PROGRAMS ...)` in CMakeLists.txt and `chmod +x`.
-- `src/rf2o_laser_odometry`: cloned separately, git-ignored, NOT in this repo:
-  `cd ~/rover_ws/src && git clone -b ros2 https://github.com/MAPIRlab/rf2o_laser_odometry.git`, then
-  `colcon build --packages-select rf2o_laser_odometry`.
-- `protocol/` (NOT a ROS package): `SPEC.md`, `protocol.py`, `bridge.py`, `kinematics.py`, `cpp/`, tests, `vectors.txt`,
-  `fake_esp.py`, `try_bridge.py` (manual tools for a socat cable). `esp_bridge` finds `bridge.py`, `protocol.py` and
-  `kinematics.py` through an `install(FILES ../../protocol/... )` block above `ament_package()` in CMakeLists.txt.
-- `firmware/master_serial/`, `firmware/sensor_serial/`: the two ESP32 sketches. Each holds COPIES of the `protocol/cpp/` and other
-  files it needs (the Arduino IDE only compiles files inside the sketch folder): re-copy after any change there.
-- Pi clean build (verified 2026-11-19, see 7.5): `rosdep install --from-paths src --ignore-src -r -y --skip-keys "cmake_modules ros_gz_sim ros_gz_bridge joint_state_publisher_gui"`
-  then `colcon build --packages-select rf2o_laser_odometry` and `colcon build --packages-select rover_description rover_bringup`.
+- `src/rover_description` (ament_cmake): model in `urdf/`, Gazebo world in `worlds/`, launch files in `launch/`, saved RViz setup in `rviz/`. Measurements are `xacro:property` values near the top of the xacro; edit those, not the geometry.
+- `src/rover_bringup` (ament_cmake): configuration in `config/`, launch files in `launch/`, helper nodes in `scripts/`. The boundary file is local-only. Every script needs an `install(PROGRAMS ...)` entry in CMakeLists.txt and executable permission.
+- `src/rf2o_laser_odometry`: separately supplied dependency; build it with `colcon build --packages-select rf2o_laser_odometry`.
+- `src/sllidar_ros2`: RPLIDAR driver copied from `~/rover_ws_old/src` into the Pi workspace. It builds, but the scanner itself still reports health status 2.
+- `protocol/` is not a ROS package; it contains the serial protocol, Python bridge helpers, C++ implementation and tests. The `esp_bridge` node installs `bridge.py`, `protocol.py` and `kinematics.py` from this folder.
+- `firmware/master_serial/` and `firmware/sensor_serial/` contain the ESP32 sketches. Each has copies of the C++ protocol files it needs; copy them again after changing the originals in `protocol/cpp/`.
+- Pi clean build (verified 2026-11-19, see 7.5): run rosdep on `src` with the documented skip list, then build `rf2o_laser_odometry`, `rover_description` and `rover_bringup`.
 
 ### Workflow gotchas (these have bitten us)
 
@@ -229,7 +206,7 @@ On the Pi: the old workspace is `~/rover_ws_old` (renamed 2026-11-19); it contai
 
 ## 6. Simulation and navigation (all sim-only, UNTESTED ON HARDWARE)
 
-### 6.1 Model, world and sensors (tag gazebo-sim-v1, obstacle-world-v1)
+### 6.1 Model, world and sensors
 
 - `rover.gazebo.xacro` holds the plugins: AckermannSteering, JointStatePublisher, NavSat, Imu, Sensors (ogre2). Old model names
   translate: `wheel1/2_joint` -> `rear_right/left_wheel_joint`, `body_link` -> `base_link`, `wheel_separation` -> `track_width`,
@@ -248,7 +225,7 @@ On the Pi: the old workspace is `~/rover_ws_old` (renamed 2026-11-19); it contai
   sees the boulder, misses `rock_1` and `stump_1`.
 - The sim bridge zeroes GPS and odom covariance; handled in 6.3 and 6.4.
 
-### 6.2 Ultrasonics (tag ultrasonics-v1)
+### 6.2 Ultrasonics
 
 - Layout: front and rear center sensors plus four corner sensors at 45 deg outward (positions PLACEHOLDER except height); the sides
   between corners are not covered. Simulated as 5-ray `gpu_lidar` fans (cone +-0.131 rad, 0.03 to 4 m, 10 Hz).
@@ -260,7 +237,7 @@ On the Pi: the old workspace is `~/rover_ws_old` (renamed 2026-11-19); it contai
   sensor read 1.388 m to it, matching the hand calculation. Limit: sensors see about 4 m. If `us_to_range` is not running, short
   obstacles silently vanish.
 
-### 6.3 Localization (tag ekf-localization-v1, gps-covariance-v1, hardware-matched-ekf-v1)
+### 6.3 Localization
 
 Final design (superseding the early single-EKF and wheel-odometry steps, which are not described here):
 
@@ -282,7 +259,7 @@ Final design (superseding the early single-EKF and wheel-odometry steps, which a
 
 ### 6.4 rf2o LIDAR odometry
 
-- rf2o (GPL v3) is cloned separately (see Repo layout). Its own launch file defaults to `publish_tf: True` and `base_link`, which would
+- rf2o (GPL v3) is supplied separately (see Workspace layout). Its own launch file defaults to `publish_tf: True` and `base_link`, which would
   fight the EKF; use `lidar_odom.launch.py` (`publish_tf` False, `base_frame_id` base_footprint, 10 Hz). Publishes `/odom_rf2o` with all-zero
   covariance; `odom_covariance.py` fills the twist covariance (0.01, PLACEHOLDER) and publishes `/odom_rf2o_cov`.
 - rf2o sometimes publishes impossible speeds (seen 18.3 m/s and -3.83 rad/s; the odom EKF then reached positions of hundreds of meters,
@@ -294,7 +271,7 @@ Final design (superseding the early single-EKF and wheel-odometry steps, which a
   wheels -1.558; against the stump rf2o read 1.364 vs truth 1.398 (assumes the same stopping spot).
 - On the Pi: the rf2o BUILD works (done 2026-11-19; it compiles C++ and looked frozen at 31.7 s in the terminal, but finished). Runtime Pi CPU cost (3200 points per scan) is still unmeasured.
 
-### 6.5 Scan gating (tag scan-gating-v1)
+### 6.5 Scan gating
 
 - LIDAR consumers (rf2o, Nav2, later SLAM) must only see scans taken with the lift fully down. One signal: `/lift_down` (`Bool`). `scan_gate.py`
   subscribes `/scan` (best-effort sensor QoS) and `/lift_down`, republishes `/scan_filtered`. FAIL-SAFE: blocks scans if no `/lift_down` ever
@@ -304,7 +281,7 @@ Final design (superseding the early single-EKF and wheel-odometry steps, which a
   second. The node publishes on every joint-state message (about 400 Hz); a 10 Hz timer is a later fix.
 - Open: when `/scan_filtered` goes silent Nav2's costmaps just stop updating, which looks like "no obstacles". The rover should stop; not designed.
 
-### 6.6 Nav2 (tag nav2-sim-v1)
+### 6.6 Nav2
 
 - `nav2_params.yaml` (copied from the old project): footprint [0.902, +-0.33] to [-0.216, +-0.33]; scan topics `/scan_filtered`; odom topics
   `/odometry/local`; `consider_footprint: true`; no static map (rolling costmaps); Smac Hybrid planner (Reeds-Shepp, reverse allowed); MPPI controller
@@ -317,11 +294,11 @@ Final design (superseding the early single-EKF and wheel-odometry steps, which a
   with both costmaps lacking the range layer; hardware launch on socat cables shows the local costmap without it.
 - Not done: real steer angle for `minimum_turning_radius`, scan-silent handling, Pi CPU check.
 
-### 6.7 Roaming, boundary and control panel (tag roaming-and-panel-v1)
+### 6.7 Roaming, boundary and control panel
 
 - `boundary_canvas.py`: RViz "Publish Point" clicks become a closed polygon (Fixed Frame must be `map`). A 200 x 200 m slab Marker gives Publish
   Point a surface; it is hidden until New Boundary and removed when the polygon closes, so press New Boundary first even on a fresh start. Click
-  within 3 m of the first point (3+ points) to close; saves `config/boundary.yaml` (git-ignored) as lat/lon around the datum and publishes
+  within 3 m of the first point (3+ points) to close; saves `config/boundary.yaml` (local-only) as lat/lon around the datum and publishes
   `/boundary_closed`. Assumes map origin = datum, x east, y north (inferred, not separately checked). Services: `/clear_boundary` (Empty).
 - `roam.py`: `VisitGrid` (5 m cells), `Walker` (hops 5 to 8 m, up to +-60 deg turn; when nearby cells are all visited it targets the least-visited cell),
   `RoamNode` (reads `map -> base_footprint`, sends `NavigateToPose` goals). Services `/start_patrol`, `/stop_patrol` (Trigger; start answers
@@ -339,7 +316,7 @@ Final design (superseding the early single-EKF and wheel-odometry steps, which a
 - Results (sim, runs not comparable in length): latest run 34 goals ok, 5 aborted, 4 `Failed to make progress`, 1 `Start occupied`. Remaining aborts: cancels
   (watchdog), `Start occupied` next to trees (the costmap sees a tree only on approach, so a blind goal can land beside it), occasional planner timeouts. `Failed to
 make progress` mid-route is usually recovered by the behavior tree clearing the costmap; cause unknown (stale costmap obstacle is a guess). Earlier runs and the inflation-slider
-  experiments were confounded by the rf2o spikes (6.4); retest them. `yaw_goal_tolerance` 3.14 is committed but its heading hypothesis is UNSUPPORTED.
+  experiments were confounded by the rf2o spikes (6.4); retest them. `yaw_goal_tolerance` 3.14 is currently set, but its heading hypothesis is UNSUPPORTED.
 - Stuck detector and recovery: SKIPPED by decision. It needs a second signal besides rf2o speed (rf2o fails in empty scenes and spikes).
 
 ### 6.8 SLAM
@@ -420,7 +397,7 @@ For a master-only test on the real Pi, make a fake sensor port first: `socat -d 
 
 Pi workspace:
 
-- Old workspace renamed to `~/rover_ws_old`. Fresh clone of branch `serial-protocol` into `~/rover_ws`, rf2o cloned into `src/` (`-b ros2`), rosdep with the skip list succeeded, `python3-serial` already installed,
+- Old workspace renamed to `~/rover_ws_old`. The updated serial-protocol files were copied into `~/rover_ws`; rf2o was supplied in `src/` (ROS 2 version), rosdep with the skip list succeeded, `python3-serial` already installed,
   picocom installed. rf2o built, then `rover_description` and `rover_bringup` built; `ros2 pkg executables rover_bringup | grep esp_bridge` finds the node.
 - `config.txt` already had `dtparam=uart0=on` and `dtoverlay=uart2-pi5`. Ports: `/dev/ttyAMA0` (header UART0), `/dev/ttyAMA2` (uart2), `/dev/ttyAMA10` (Pi 5 debug connector, ignored). `serial-getty@ttyAMA0` is disabled.
 - Master ESP wired by its existing RX0/TX0 wires (same pins as the old micro-ROS setup) to Pi UART0 (GPIO 14/15, header pins 8/10 assumed, not individually checked); it worked, so the wiring is correct.
@@ -456,7 +433,7 @@ zsh and oh-my-posh were set up so the Pi terminal matches the laptop; see "Envir
 - New serial firmware (2026-11-12): `firmware/master_serial/master_serial.ino` and `firmware/sensor_serial/`. Every uncertain value (pins, pulse ranges, thresholds) is in one `FILL IN` block at the top of each sketch.
   `ENABLE_OUTPUTS` 0 in the master means no motor pin is touched. Pins are the pre-ROS ones.
 - Older firmware (reference only, see section 9): `SenserBoardRedone.ino` + `MasterBoardRedone.ino` (pre-ROS, drove well manually) and `ROSSensorBoard.ino` + `ROSMasterBoard.ino` (micro-ROS, does not work).
-- Master as last flashed 2026-11-19: `DEBUG_PRINT 0`, `ENABLE_OUTPUTS 1` (for the auto steering test). Check the committed value in git before relying on it; the safe default for a fresh flash is `ENABLE_OUTPUTS 0`.
+- Master as last flashed 2026-11-19: `DEBUG_PRINT 0`, `ENABLE_OUTPUTS 1` (for the auto steering test). Check the value in the sketch before relying on it; the safe default for a fresh flash is `ENABLE_OUTPUTS 0`.
 
 ### 8.2 Master sketch behavior (DECIDED)
 
@@ -596,7 +573,7 @@ Localization and navigation
   Goal tolerance sized to GPS error (5 to 10 m, GUESS). Odom-frame roaming and avoidance do not need heading.
   Magnetometer rejected for now (motor and 36 V wiring interference); dual NEO-6M GPS rejected (baseline too short).
   Sim IMU stays a perfect compass: the sim is not degraded, the flaws are known.
-- Heading estimate (branch `heading-estimate`): `heading_fit.py`, `heading_node.py` and `heading_sim.py` written; node publishes `/heading_estimate` (deg from east, CCW), checked with fake messages only. Sim best case (independent 1.5 m noise, perfect odom, straight drive): 90% of runs within 11 deg at 20 m, 6 deg at 40 m. Not done: goal node (pin -> odom frame), adding to `hardware.launch.py`, real GPS data.
+- Heading estimate: `heading_fit.py`, `heading_node.py` and `heading_sim.py` written; node publishes `/heading_estimate` (deg from east, CCW), checked with fake messages only. Sim best case (independent 1.5 m noise, perfect odom, straight drive): 90% of runs within 11 deg at 20 m, 6 deg at 40 m. Not done: goal node (pin -> odom frame), adding to `hardware.launch.py`, real GPS data.
 - Why rf2o produces impossible speeds (the gate only hides it); how rf2o behaves on rough, cluttered forest terrain; a second stuck-detection signal.
 - Realistic sim IMU noise; tune covariances (GPS, rf2o, IMU) against real data; real steer angle for `minimum_turning_radius`; Nav2 behavior when `/scan_filtered` goes silent.
 - Remaining roaming aborts (`Start occupied`, planner timeouts); retest the inflation sliders; sliders reading real values at startup.
@@ -611,63 +588,54 @@ Localization and navigation
 6. Measure the real max steer angle; brake on the lever; lift speed.
 7. Compare `/battery_voltage` with a multimeter; check the accel scale (11.3 vs 9.8); decide on the IMU mounting offset.
 8. GPS wiring (parked), then recorded GPS data, then the heading estimate with real data. Do not run `goal_node` on the real rover until the earlier steps pass.
-9. Merge `serial-protocol` and tag `serial-protocol-v1` once steps 3 and 4 pass.
-10. Later: stuck detector, roaming aborts, inflation-slider retest.
+9. Later: stuck detector, roaming aborts, inflation-slider retest.
 
-## 12. Working agreements (for any assistant working with the maintainer)
+## 12. Maintainer context
 
-- ONE step at a time; never a long multi-step list. Wait for the output before the next step. When editing files, show only the lines that change unless a full file is asked for.
-- The maintainer types all code to learn it: explain what each part does, briefly. New to ROS, weak in terminal and C++; Python is fine; editor is LazyVim (`nvim`); give commands for zsh.
-- Branch names are descriptive, never phase numbers. Say when to commit, push, branch and merge; tag before deleting a merged branch.
-- Say when something is a guess or cannot be verified; do not state it as fact. Do not over-verify: check only what can actually break something.
-- Keep this file current as work progresses (it is the project's "second brain") and update `NOTES.md` too.
+The maintainer is learning ROS, terminal work and C++, and is comfortable with Python. The usual shell is zsh and the editor is LazyVim (`nvim`).
+## 13. Ideas for later
 
-## 13. Ideas for later (not committed to)
+- Terrain from a Gazebo heightmap plus a SLAM map of the real site. Check access rules with the Forest Service or the UM research forest before planning a field test.
+- Hall sensors or encoders if rf2o proves weak on real terrain; make the sim lift controllable.
+- For a project showcase, use a screen recording and a page with the architecture and test results. Gazebo itself won't run in a browser.
 
-- Terrain from a Gazebo heightmap (USGS elevation) plus a SLAM map of the real site. The Bob Marshall is designated wilderness (motorized equipment is generally barred; check with the Forest Service) and Lubrecht is a UM research forest (ask them).
-- Hall sensors or encoders if rf2o proves weak in a real forest. Making the sim lift controllable (Gazebo joint controller and a bridged command topic).
-- Portfolio: Gazebo cannot run in a browser; use screen-recorded video, a README with an architecture diagram and test results, and the repo link. Decide later whether to make the repo public.
+## 14. Session 2026-12-02
 
-## 14. Session 2026-12-02 (overrides older sections where they differ)
+- Laptop distrobox "overlay not supported" issue: fixed.
+- Master debug text now forwards to `/rover/master_debug`; splitting the debug line hasn't been retested.
+- Heading work added `heading_fit.py` (6 tests passed), `heading_node.py`, `heading_sim.py`, `goal_node.py`, and `nav2_params_odom.yaml`.
+- `goal_node` has logging, 8 m hops, a give-up check and an odom watchdog. The watchdog is still UNTESTED.
+- Sim: 20 m hops failed to plan; 8 m worked. The pin run did not work: the LIDAR saw nothing (all rays inf), and odom stopped near y=21 while wheel odom reached y=58.
+- Don't run `goal_node` on the real rover yet. Field tests need objects the LIDAR can see along the route, not a big empty area.
 
-- Laptop distrobox "overlay not supported" error: resolved.
-- `serial-protocol`: added master debug forwarding to `/rover/master_debug` and split the master debug line (split not retested).
-- `heading-estimate` branch: `heading_fit.py` (6 tests passed), `heading_node.py`, `heading_sim.py`, `goal_node.py`, `nav2_params_odom.yaml`.
-- `goal_node` changes (logging, 8 m hops, give-up check, odom watchdog) are committed and pushed on `heading-estimate` (checked 2026-12-03). The watchdog is still UNTESTED.
-- Sim: 20 m hops failed to plan; 8 m worked. Pin run NOT successful: LIDAR saw nothing (all rays inf), odom froze near y=21 while wheel odom reached y=58.
-- Do not run `goal_node` on the real rover yet. Field tests need LIDAR-visible objects along the route (not a large clear area).
-- Next: GPS wiring (no bytes arriving).
+## 15. Session 2026-12-03
 
-## 15. Session 2026-12-03 (results)
+GPS was skipped because of module problems. No autonomous driving.
 
-Goal was GPS plus the sensor link. GPS was skipped (module problems, parked). No autonomous driving.
+What did work:
 
-Verified:
+- Sensor ESP to Pi over `/dev/ttyAMA2`: clean `IMU` and `LIFT` lines with checksums; `esp_bridge` opened both real ports.
+- `/lift_down` follows the lift. `/imu` runs at 50.003 Hz, gyro is within about +-0.002 at rest, and a left turn gives positive z.
+- `/battery_voltage` publishes about 40.3 V, but it still needs a multimeter check.
+- `hardware.launch.py` ran with the real ports and the laptop saw the Pi topics. The launch output wasn't saved, so that run wasn't fully checked. `/scan` showed up only because Nav2 and rf2o subscribe to it; no LIDAR scans were coming in.
 
-- Sensor ESP -> Pi on `/dev/ttyAMA2`: `picocom` showed clean `IMU` and `LIFT` lines with checksums; `esp_bridge` opened both real ports.
-- `/lift_down` follows the lift. `/imu` 50.003 Hz, gyro at rest within +-0.002, left (counterclockwise) turn gives positive z. `/battery_voltage` publishes (40.3 V, multimeter check pending).
-- Pi pulled 3 `serial-protocol` commits (fast-forward) and `hardware.launch.py` ran with the real ports; the laptop saw all Pi topics. `/scan` was listed only because Nav2 and rf2o subscribe to it.
+Still unknown: whether `control.launch.py` opened RViz and whether the `rover_bringup` rebuild finished cleanly.
 
-Not verified: the output of `hardware.launch.py` was not captured; whether `control.launch.py` opened RViz on the laptop was not reported; whether the `rover_bringup` rebuild finished cleanly was not seen.
+The RPLIDAR S2 still reports health status 2 and its head won't spin. The `sllidar_ros2` package builds and the `A5 40` reset worked, but neither fixed the scanner. The Pi also reported undervoltage with the LIDAR plugged in. The driver is a local copy in the Pi workspace.
 
-RPLIDAR and power: see section 10 (not working, health status 2, head does not spin; Pi undervoltage). Commands that worked: `sllidar_ros2` build, the `A5 40` reset over `/dev/ttyUSB0` at 1000000 baud. `src/sllidar_ros2` is untracked vendor code in the Pi's workspace.
+## 16. Handoff / what to do next
 
-Repo: `DEVLOG.md` committed and pushed from the Pi; laptop `heading-estimate` clean and in sync with origin.
+Quick version: the Pi-to-ESP links work and basic sensor data is coming through. The rover has not driven itself yet. The big blocker is still the RPLIDAR: it reports health status 2 and the head won't spin. The Pi also complained about low voltage while the LIDAR was plugged in. GPS is parked for now.
 
-## 16. Next session checklist
+I'd pick up here:
 
-Handoff, in priority order (the project owner is leaving the project):
+- [ ] Check the LIDAR's 5 V supply under load, try another micro-USB power cable, and repeat the power-only check. If it still reports health status 2, suspect a bad unit.
+- [ ] Figure out the Pi undervoltage warning, with and without the LIDAR connected.
+- [ ] Once the LIDAR works, put its driver in `hardware.launch.py` and make sure `/scan` uses `lidar_link`.
+- [ ] With the rover safely on blocks and motor power off, check steering direction and swing; then test the auto-mode lift interlock and auto throttle/reverse/brake.
+- [ ] Check battery voltage against a multimeter and look into the IMU reading about 15% high.
+- [ ] GPS can wait; no data showed up on the pins tried so far.
 
-- [ ] RPLIDAR power and unit check (section 11, step 1), then the driver in `hardware.launch.py` with `frame_id:=lidar_link`
-- [ ] Pi undervoltage cause
-- [ ] Record the auto steering direction and swing; measure the max steer angle
-- [ ] Auto-mode lift interlock test, then auto throttle/reverse/brake on blocks
-- [ ] Flash the master with the debug-forwarding change; then merge and tag `serial-protocol-v1`
-- [ ] Battery divider vs multimeter; accel scale
-- [ ] GPS wiring (parked)
+One more thing: rerun `hardware.launch.py` and keep a log next time. The sensor link itself did work: `/lift_down`, `/imu` and `/battery_voltage` were seen from the real board. Add what you try here, including the failed attempts.
 
-Safety:
-
-- [ ] Never have an ESP's USB cable and its Pi UART wires connected together
-- [ ] Motor supplies off, or the rover on blocks, for any run that sends `/cmd_vel`
-- [ ] Commit and push from whichever machine changed, and write results here, including what failed
+Safety bits: don't connect an ESP's USB cable and Pi UART wires at the same time. Keep motor power off or the rover on blocks whenever a test sends `/cmd_vel`.

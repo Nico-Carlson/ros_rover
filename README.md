@@ -9,7 +9,7 @@ The long-term rover is intended to support:
 - Recovery when the rover becomes stuck
 - Camera-data collection for a separate school project
 
-The repository currently focuses on the robot model, simulation, localization, SLAM, scan gating, simulated Nav2 navigation, and boundary roaming with an operator control panel. Real-hardware integration is planned but is not complete.
+The workspace includes the robot model, simulation, localization, SLAM, scan gating, simulated Nav2 navigation, boundary roaming with an operator control panel, ESP32 firmware, and a Raspberry Pi serial bridge. Real-hardware integration is underway, but autonomous driving has not been tested.
 
 ## Current status
 
@@ -30,15 +30,15 @@ Implemented and tested in simulation:
 - Goal watchdog that cancels goals that run too long
 - Qt control panel: boundary and patrol buttons, plus live parameter sliders for roaming and Nav2
 
-Not yet implemented:
+Still unfinished:
 
 - Stuck detection and recovery
-- ESP32 firmware and the Raspberry Pi hardware bridge
-- Real sensor drivers and field-tested calibration
+- A working RPLIDAR setup and driver in the hardware launch
+- Working GPS data and field-tested sensor calibration
 - Final sensor measurements and navigation tuning
 - A reliable real-world heading source for GPS fusion
 
-The planned hardware path is to run the high-level ROS 2 stack on a Raspberry Pi and use two ESP32 microcontrollers for low-level rover control. The ESP32 firmware will be developed in the Arduino IDE and will handle motor and steering commands, sensor interfaces, lift limit switches, watchdog behavior, and communication with the Pi. The Pi-side bridge will translate between ROS 2 topics and the ESP32 protocol.
+The hardware path runs the high-level ROS 2 stack on a Raspberry Pi and uses two ESP32 microcontrollers for rover control and sensors. Both serial links have been checked on the real rover, and the Pi is receiving lift, IMU, and battery messages. The RPLIDAR reports an internal error and does not spin; the GPS is parked because no data has arrived. See `NOTES.md` for the latest details.
 
 ## System overview
 
@@ -61,7 +61,7 @@ control_panel.py --> services and parameters on roam, boundary_canvas, Nav2
 
 The rover uses `base_footprint` as its ground-level navigation frame and `base_link` above it. The simulated LIDAR is mounted on a lift platform; the navigation stack is designed to operate with the lift fully lowered.
 
-## Repository layout
+## Workspace layout
 
 ```
 src/
@@ -89,7 +89,7 @@ Helper nodes in `rover_bringup/scripts/`:
 | `roam.py` | Sends roaming goals inside the boundary; patrol services |
 | `control_panel.py` | Qt panel for patrol control and live tuning |
 
-The `rf2o_laser_odometry` package is an external dependency. It is intentionally ignored by this repository and must be cloned into the same workspace.
+The `rf2o_laser_odometry` package is an external dependency and needs to be present in `src/` in the same workspace.
 
 ## Requirements
 
@@ -106,11 +106,6 @@ The `rf2o_laser_odometry` package is an external dependency. It is intentionally
 ## Build the workspace
 
 ```bash
-mkdir -p ~/rover_ws/src
-cd ~/rover_ws/src
-git clone https://github.com/Nico-Carlson/ros_rover.git
-git clone -b ros2 https://github.com/MAPIRlab/rf2o_laser_odometry.git
-
 cd ~/rover_ws
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -r -y
@@ -190,7 +185,7 @@ Nav2 is configured for an Ackermann-style rover rather than a holonomic robot:
 - The Smac Hybrid-A* planner uses Reeds-Shepp motion and permits reversing.
 - The MPPI controller uses the Ackermann motion model.
 - Nav2 consumes the local filtered estimate on `/odometry/local`.
-- The command chain ends at `/cmd_vel`, which is bridged to the simulator.
+- The command chain ends at `/cmd_vel`, which goes to Gazebo in simulation or to the Pi bridge on hardware.
 - Obstacle and collision-monitor scans use `/scan_filtered`.
 
 | File | Purpose |
@@ -228,14 +223,15 @@ Raspberry Pi running ROS 2
                     +-- ESP32 sensor and lift controller
 ```
 
-Planned steps:
+The serial bridge and both ESP32 sketches are in place. The master link and sensor link have been checked on the rover, but autonomous control is not ready yet.
 
-1. Measure the physical rover and replace placeholder dimensions, masses, steering limits, sensor positions, and covariances.
-2. Write Arduino IDE firmware for both ESP32 boards, including motor and steering control, sensor acquisition, lift limit-switch handling, and a command-timeout watchdog.
-3. Implement the Raspberry Pi bridge between ROS 2 topics and the ESP32 boards.
-4. Replace simulated topics and Gazebo bridges with real sensor drivers while keeping the ROS 2 interfaces used by localization and Nav2.
-5. Add stuck detection and recovery.
-6. Test at low speed, tune covariances and turning-radius limits with recorded field data, and add physical emergency-stop behavior.
+Next up:
+
+1. Fix or replace the RPLIDAR, then add its driver to the hardware launch.
+2. Track down the Pi undervoltage warning.
+3. Finish the safe on-block tests for steering, the lift interlock, throttle, reverse, and brake.
+4. Check the battery divider and IMU scale, then get GPS data working.
+5. Tune navigation with real sensor data and test slowly in a safe area.
 
 The real rover is expected to use a Raspberry Pi 5, two ESP32 boards, an RPLIDAR S2, GPS, IMU, and ultrasonic sensors. Exact sensor models and several measurements are still open.
 
@@ -244,7 +240,7 @@ The real rover is expected to use a Raspberry Pi 5, two ESP32 boards, an RPLIDAR
 - `NOTES.md`: current state, how to run things, gotchas, and placeholder values.
 - `DEVLOG.md`: full engineering record with every step, test result, and decision.
 
-The `main` branch is intended to remain usable. Work is organized on descriptive branches, and completed milestones are tagged.
+For the latest test results and next steps, see `NOTES.md` and the handoff at the end of `DEVLOG.md`.
 
 ## License
 
