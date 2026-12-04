@@ -92,16 +92,16 @@ On the Pi, find its address and confirm SSH is installed/enabled:
 hostname -I
 ```
 
-From the development computer, use the Pi's account name and address. Don't put a password in a command:
+Current hotspot details: user `rover-pi`, address `172.20.10.4` (this address can change). From the development computer:
 
 ```bash
-ssh <pi-user>@<pi-ip-address>
+ssh rover-pi@172.20.10.4
 ```
 
-If local hostname discovery is configured, `ssh <pi-user>@raspberrypi.local` may work instead. To copy a file from the development computer to the Pi:
+Type the password only when SSH asks for it. It is not stored in these notes or in a command. To copy a file from the development computer to the Pi:
 
 ```bash
-scp <local-file> <pi-user>@<pi-ip-address>:~/<destination-name>
+scp <local-file> rover-pi@172.20.10.4:~/<destination-name>
 ```
 
 For a remote shell, ROS commands run on the Pi and need ROS plus the workspace sourced **on the Pi**. If RViz/Gazebo are run on a different computer while ROS nodes run remotely, both machines need compatible ROS environments, the same `ROS_DOMAIN_ID`, DDS network discovery, and firewall/network settings. SSH alone does not provide ROS topic discovery. This remote-GUI arrangement is not a tested project workflow.

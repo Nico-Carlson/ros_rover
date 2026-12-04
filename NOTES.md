@@ -161,6 +161,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 
 - Pi 5, hostname `roverpi-desktop`, user `rover-pi`, Ubuntu 24.04 + ROS 2 Jazzy, workspace `~/rover_ws` (old one: `~/rover_ws_old`). Run ROS commands in zsh (`zsh`). The laptop's user is different, and a
   `/dev/ttyAMA0: No such file` error means the command ran on the laptop, not the Pi.
+- Recent phone-hotspot address: `172.20.10.4` (may change). SSH as `rover-pi`; see `HANDOFF.md` for the connection command. The password is not saved in project notes.
 - Ports: `/dev/ttyAMA0` master ESP (header UART0), `/dev/ttyAMA2` sensor ESP (uart2 overlay), `/dev/ttyUSB0` RPLIDAR adapter. Only one program can read a port at a time (close picocom before the bridge).
 - Pi-side checks: `picocom -b 115200 /dev/ttyAMA2` shows the sensor lines; `sudo dmesg | tail` needs sudo; `pinctrl` is not installed.
 - Run the bridge alone: `ros2 run rover_bringup esp_bridge.py --ros-args -p master_port:=/dev/ttyAMA0 -p sensor_port:=/dev/ttyAMA2`. Or the full launch:
