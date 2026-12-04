@@ -16,17 +16,16 @@ now). Mapping is secondary.
 | Area                                                                | State                                                                                                                                                                                                            |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Simulation and navigation stack                                     | Done in Gazebo only: robot model, obstacle world, dual EKF, rf2o LIDAR odometry, scan gating, Nav2, roaming, control panel. Never driven on the real rover.                                                      |
-| Pi workspace                                                        | Built 2026-11-19. 2026-12-03: pulled 3 more `serial-protocol` commits and rebuilt `rover_bringup` (rebuild inferred from `/rover/master_debug` appearing). `sllidar_ros2` copied into `src/`, builds, untracked. |
+| Pi workspace                                                        | Built 2026-11-19. On 2026-12-03, the updated serial-link files were installed and `rover_bringup` was rebuilt (inferred from `/rover/master_debug` appearing). The local `sllidar_ros2` driver copy builds. |
 | Pi <-> ESP serial protocol and bridge                               | Both links verified on the real Pi: master on `/dev/ttyAMA0` (2026-11-19), sensor on `/dev/ttyAMA2` (2026-12-03: LIFT, BAT, IMU). GPS gives no data (parked).                                                    |
-| ESP32 firmware (master and sensor)                                  | Written and bench-tested (2026-11-12, 2026-11-19). Sensor sketch `LIFT`, `BAT`, `IMU` verified through the Pi 2026-12-03. Master debug-forwarding change is pulled but not flashed.                              |
+| ESP32 firmware (master and sensor)                                  | Written and bench-tested (2026-11-12, 2026-11-19). Sensor sketch `LIFT`, `BAT`, `IMU` verified through the Pi 2026-12-03. Master debug-forwarding change is in the workspace but not flashed.                |
 | Open blockers                                                       | Firmware: none. Hardware: RPLIDAR S2 reports an internal error and the head never spins (no `/scan`); Pi logged undervoltage with the LIDAR plugged in. See 15.                                                  |
 | Missing for real navigation                                         | Working RPLIDAR plus its driver in `hardware.launch.py`, working GPS, a heading source for GPS fusion, auto-mode tests, hardware Nav2 params tuned, field testing.                                               |
 | Read next: section 10 (open questions) and section 11 (next steps). |
 
 ## 2. Hardware and stack
 
-- Software: ROS 2 Jazzy, Gazebo Harmonic (Gazebo Sim 8.15.0), Ubuntu 24.04 in a distrobox on Arch (Hyprland). Pi code
-  in Python, firmware in C++ (Arduino IDE). The Pi (hostname `roverpi-desktop`, user `rover-pi`) runs Ubuntu 24.04 with ROS 2 Jazzy.
+- Software: ROS 2 Jazzy and Gazebo Harmonic (Gazebo Sim 8.15.0) on Ubuntu 24.04. Pi code is in Python; firmware is in C++ (Arduino IDE). The Pi (hostname `roverpi-desktop`, user `rover-pi`) also runs Ubuntu 24.04 with ROS 2 Jazzy.
 - Hardware: Raspberry Pi 5, 2x ESP32 (master and sensor boards), RPLIDAR S2 (variant 30 m or 18 m unchecked),
   NEO-6M GPS (GY-NEO6MV2), MPU-6050 IMU (GY-521, answered on the sensor board 2026-11-12), RC receiver RC6GS V3,
   DIHOOL scissor lift (controller probably DIHOOL IPS-S2), steering servo (probably DOCYKE), 36 V 500 W brushed motor
@@ -44,25 +43,12 @@ now). Mapping is secondary.
 
 ## 3. Setup, running and conventions
 
-### Environment (laptop)
+### Shell setup
 
-- Login shell is fish, but ROS work happens in zsh (ROS has no fish setup script). Type `zsh` first.
-- zsh config is `~/.config/zsh/.zshrc` (ZDOTDIR), NOT `~/.zshrc`. It sets `QT_QPA_PLATFORM=xcb` so Gazebo and RViz run
-  through XWayland. `ModuleNotFoundError: rclpy` means ROS is not sourced in that terminal.
-- Hyprland custom settings go in `~/hakuspace-control/hyprland-custom.lua`, never `config.lua`
-  (`xwayland.force_zero_scaling = true` keeps RViz sharp at 0.67 scale). Do NOT set `QT_SCALE_FACTOR` (black flashing).
-- `pip` is not installed in the distrobox: `sudo apt install python3-serial socat`.
-
-### Environment (Pi)
-
-- Login shell is bash. zsh was installed 2026-11-19 with the laptop's config copied to `~/.config/zsh/`. zsh only finds it if `~/.zshenv`
-  exists and contains `export ZDOTDIR=$HOME/.config/zsh` (without that file zsh gives a bare terminal and `oh-my-posh: command not found`).
-  oh-my-posh is installed to `~/.local/bin` (official install script). Type `zsh` to use it; `chsh` to make it the default is optional.
-- The copied `.zshrc` sources ROS Jazzy and `~/rover_ws/install/setup.zsh` (errors until the workspace is built; fine now).
-- Port access: `/dev/ttyAMA*` is owned by root, group `dialout`. picocom and the bridge worked from the Pi user's shell; the group membership was not explicitly checked.
-- `picocom` and `python3-serial` installed; `socat` is only needed for tests (see 7.4).
-- A new terminal is needed after a workspace rename or rebuild, or old paths (e.g. `sllidar_ros2`, `mobile_robot` from the old workspace) show as harmless
-  AMENT_PREFIX_PATH warnings.
+- In each terminal, source ROS Jazzy and the workspace setup file for that shell. `ModuleNotFoundError: rclpy` usually means ROS has not been sourced.
+- On the Pi, `/dev/ttyAMA*` is owned by root and uses the `dialout` group. `picocom` and the bridge worked from the Pi user's shell; group membership was not explicitly checked.
+- `picocom` and `python3-serial` are installed on the Pi; `socat` is only needed for tests (see 7.4).
+- Open a fresh terminal after changing workspace setup or paths to avoid stale `AMENT_PREFIX_PATH` entries.
 
 ### Run the sim
 
@@ -76,7 +62,7 @@ ros2 launch rover_bringup sim_nav.launch.py
   `boundary_canvas` (26 s), `roam` (30 s), control panel (30 s). All delays are guesses; Nav2 needs about 30 s more to
   become active ("Managed nodes are active").
 - Gazebo runs server-only (`-s`); attach a window with `gz sim -g`. Closing it does NOT stop the sim. Stop with Ctrl+C in
-  the launch terminal; if stuck: `pkill -9 -f "gz sim"; pkill -9 -f parameter_bridge; pkill -9 -f robot_state_publisher; pkill -9 -f ekf_node`.
+  the launch terminal. If a process remains, inspect it with `pgrep -af 'gz sim|parameter_bridge|robot_state_publisher|ekf_node'`, confirm the specific PID, then use `kill` with that PID.
 - Point-to-point goals: RViz "2D Goal Pose". Manual driving only when Nav2 has no goal:
   `ros2 run teleop_twist_keyboard teleop_twist_keyboard` (avoid `j`/`l`; `k` stops).
 - Start fresh before any test that compares positions (the EKFs start at (0, 0)).
@@ -128,7 +114,6 @@ ros2 launch rover_bringup sim_nav.launch.py
   was lost!!!" in echo output is the echo client. `pgrep` needs `-f` for names over 15 characters.
 - `ros2 topic echo` only prints when something publishes. A dead publisher shows as silence, never as `false`; to see a timeout, keep the bridge running and silence the ESP.
   Output over a laggy SSH/terminal arrives in bursts; check the real rate with `ros2 topic hz`.
-- zsh refuses a whole command if one glob has no match (`ls /dev/ttyAMA* /dev/serial*` printed nothing): list one pattern at a time.
 - LOOSE WIRES are the most common fault on this rover (MPU6050, lift, ch5 mode wire). Reseat connectors before debugging firmware.
 - Known harmless warnings: EKF `Failed to meet update rate!` (may matter on the Pi); `/rf2o_laser_odometry` listed twice;
   `controller_server.verbose not found`; a one-time `Invalid frame ID "odom"` if Nav2 starts before the EKF; `/cmd_vel_teleop` in
@@ -153,9 +138,9 @@ Sim data flow: Gazebo -> `ros_gz_bridge` -> `/scan`, `/imu`, `/gps/fix`, `/odom`
 hardware). Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` (Range) -> `range_layer` in both costmaps.
 
 Hardware data flow: `/cmd_vel` -> `esp_bridge` -> `CMD` -> master ESP (VERIFIED 2026-11-19). Master ESP -> `MODE` -> bridge ->
-`/rover/*` (VERIFIED 2026-11-19). Sensor ESP -> `LIFT`, `BAT`, `IMU`, `GPS` -> bridge -> `/lift_down`, `/battery_voltage`, `/imu`, `/gps/fix`
-(bridge side PC-tested; the sensor ESP is NOT yet cabled to the Pi, so `/lift_down` stays false; IMU and GPS sketch side written 2026-11-19, UNTESTED ON HARDWARE).
-`/lift_down` feeds `scan_gate`. The RPLIDAR driver publishing `/scan` is not written (an old `sllidar_ros2` package existed in the old workspace; unchecked).
+`/rover/*` (VERIFIED 2026-11-19). Sensor ESP -> `LIFT`, `BAT`, `IMU`, `GPS` -> bridge -> `/lift_down`, `/battery_voltage`, `/imu`, `/gps/fix`.
+The sensor ESP is wired to the Pi's `/dev/ttyAMA2`; `LIFT`, `BAT`, and `IMU` were verified through the bridge on 2026-12-03. GPS still has no data. `/lift_down` feeds `scan_gate`.
+The RPLIDAR driver publishing `/scan` is not in `hardware.launch.py` yet (a local `sllidar_ros2` package builds, but the scanner reports an internal error).
 
 ### Measurements and placeholders
 
@@ -360,14 +345,14 @@ There is no `DANGER` message (decided 2026-11-17): a Pi stop is `CMD` with speed
   atan(L * wz / v) in degrees, positive = left, 0 at or below the stop speed, clamped. (The old firmware's `wz * 180/pi` was wrong: it saturated at wz about 0.52.)
 - C++ (`protocol/cpp/`): `protocol`, `watchdog`, `drive`, `reverse_guard`, `mode_switch`, `brake`, `tilt`, `safety_link`; IMU and GPS builders are in protocol/cpp/ (protocol_make_imu, protocol_make_gps), tested against vectors.txt and copied into both sketch folders. Known small gaps: an over-long line leaves its
   tail read as a new line (one extra drop, harmless).
-- `esp_bridge.py` (`rover_bringup/scripts`). PC-tested on socat cables; the MASTER side is now verified on the real Pi (7.5); the sensor side is still untested on hardware. Parameters: `master_port`, `sensor_port` (defaults PLACEHOLDER `/dev/ttyUSB0`, `/dev/ttyUSB1`; real: `/dev/ttyAMA0` and planned `/dev/ttyAMA2`), `baud` 115200, `lift_timeout` 1.0,
+- `esp_bridge.py` (`rover_bringup/scripts`). PC-tested on socat cables; the master link was verified on the real Pi (7.5), and the sensor link plus `LIFT`, `BAT`, and `IMU` topics were verified on 2026-12-03. Parameters: `master_port`, `sensor_port` (defaults PLACEHOLDER `/dev/ttyUSB0`, `/dev/ttyUSB1`; real: `/dev/ttyAMA0` and `/dev/ttyAMA2`), `baud` 115200, `lift_timeout` 1.0,
   `wheelbase` 0.686, `max_steer_deg` 30, `cmd_rate_hz` 20, `cmd_timeout` 0.5, `mode_timeout` 0.5, `gyro_variance`, `accel_variance`, `gps_uere`. It exits at startup if either port is missing (a socat fake sensor port is the workaround for master-only tests).
   - Sensor port: `LIFT` -> `/lift_down` (Bool, 10 Hz timer, false when silent); `BAT` -> `/battery_voltage` (Float32, placeholder name); `IMU` -> `/imu` (`imu_link`, stamped on the Pi,
     `orientation_covariance[0]` = -1, gyro and accel covariance from the parameters); `GPS` -> `/gps/fix` (`gps_link`, STATUS_FIX, covariance from `max(hdop, 0.5) * gps_uere`: horizontal (h)^2, vertical
     4 * (h)^2, type APPROXIMATED; nothing published when fix is 0).
   - Master port: `MODE` -> `/rover/autonomous`, `/rover/danger`, `/rover/warning`, `/rover/brake` (Bool) and `/rover/esp_link_ok` (false when no `MODE` for 0.5 s; a silent master also forces
     `autonomous` false). `/cmd_vel` -> `CMD` at 20 Hz through the master only; a `/cmd_vel` older than 0.5 s, or non-finite, sends speed 0.
-- Launch files (PC-tested with no rover): `control.launch.py` (laptop: RViz with the saved `rover.rviz` plus the panel, `use_sim_time` false). `hardware.launch.py` (Pi): `esp_bridge` (arguments `master_port` and
+- Launch files: `control.launch.py` runs RViz with the saved `rover.rviz` and the panel (`use_sim_time` false). `hardware.launch.py` (Pi): `esp_bridge` (arguments `master_port` and
   `sensor_port`; rerun 2026-11-17 on socat cables, esp_bridge opens both ports, then on timers 5/10/17/21/25 s `lidar_odom`, `ekf`, `nav2`, `boundary_canvas`, `roam`, all `use_sim_time` false.
   `boundary_canvas` and `roam` run on the Pi because the canvas saves `boundary.yaml` and roam reloads it from the same folder. Run once on the Pi with the real ports on 2026-12-03 (no goal sent; output not captured, reported no errors; the laptop saw all its topics, so the network and `ROS_DOMAIN_ID` match). Still missing from it: the RPLIDAR S2 driver (`/scan`, frame `lidar_link`).
 
@@ -422,10 +407,6 @@ Findings:
 - `ENABLE_OUTPUTS` and `DEBUG_PRINT` do not gate any RC setup (lines 185 to 193 are outside every `#if`; `ENABLE_OUTPUTS` wraps only the brake, relay, DAC, servo and lift output pins).
 - The Pi's UART TX to the master RX works (CMD accepted); no loopback test was needed.
 
-### 7.6 Pi shell setup (cosmetic, 2026-11-19)
-
-zsh and oh-my-posh were set up so the Pi terminal matches the laptop; see "Environment (Pi)" in section 3. Not needed for the project itself; bash works for everything.
-
 ## 8. Firmware and bench results (real rover)
 
 ### 8.1 Files
@@ -453,7 +434,7 @@ zsh and oh-my-posh were set up so the Pi terminal matches the laptop; see "Envir
 ### 8.3 Sensor sketch and safety link
 
 - Sends `LIFT` at 10 Hz, `BAT` at 1 Hz, `IMU` at 50 Hz, `GPS` once per GGA sentence, reads the MPU6050 tilt at 50 Hz (a dead sensor for 350 ms = danger), and sends the safety packet.
-- `IMU` and `GPS` sending written 2026-11-19, compiles, UNTESTED ON HARDWARE (only the yaw sign was checked by hand, see 10). IMU: same read as the tilt code, mounting signs applied, gyro bias averaged over 200 samples (about 2 s) at boot, so the rover must be still at power-up (PLACEHOLDER). The 13 deg mounting offset is NOT applied to the IMU line (only to tilt). GPS: TinyGPSPlus on Serial2, 9600 baud (from memory), one line per GGA via `TinyGPSCustom` on field 6 (never per location update, which would double-count fixes), no fix sends `fix=0`. Pins RX 36 / TX 33 UNVERIFIED. Assumes the module sends `$GPGGA` (a `$GNGGA` module would send nothing). Assumes reading `TinyGPSCustom::value()` clears its update flag (not checked against the installed library version).
+- The IMU and GPS code was written and compiled in 2026-11-19. The IMU uses the tilt-code read and mounting signs, with gyro bias averaged over 200 samples (about 2 s) at boot; the rover must be still then (PLACEHOLDER). `LIFT`, `BAT`, and `IMU` were verified through the real Pi bridge on 2026-12-03. The IMU publishes at 50 Hz and its gyro responds with the expected sign; acceleration magnitude at rest is about 15% high. The 13 deg mounting offset is NOT applied to the IMU line (only to tilt). GPS still produces no data. Its code uses TinyGPSPlus on Serial2 at 9600 baud (from memory), reads GGA field 6, and sends `fix=0` when there's no fix. RX 36 / TX 33 are unverified; the `$GPGGA` talker and update-flag assumptions have not been checked against the installed library version.
 - Safety link (sensor -> master, one way, pins 16/17, shared ground, 115200 PLACEHOLDER): 4 bytes at 10 Hz: magic 0xA5, sequence, flags (bit 0 danger, bit 1 warning, bit 2 lift not down), CRC-8 (poly 0x07, init 0) over sequence + flags.
   Code in `protocol/cpp/safety_link.*` (CRC, builder, byte reader that resyncs on the magic byte, freshness wrapper). Danger and warning HOLD until the next good packet; "stale" (no good packet in 350 ms, PLACEHOLDER) only shows as `stale=` in the
   master's debug line and does not raise danger. The sequence number is not checked. Verified on hardware: after flashing, the master showed `stale=0`; on 2026-11-19 the master's brake followed the lift limit with the sensor ESP powered.
@@ -590,9 +571,9 @@ Localization and navigation
 8. GPS wiring (parked), then recorded GPS data, then the heading estimate with real data. Do not run `goal_node` on the real rover until the earlier steps pass.
 9. Later: stuck detector, roaming aborts, inflation-slider retest.
 
-## 12. Maintainer context
+## 12. Documentation notes
 
-The maintainer is learning ROS, terminal work and C++, and is comfortable with Python. The usual shell is zsh and the editor is LazyVim (`nvim`).
+`NOTES.md` is the quick current-state reference. Keep detailed test results and decisions in this log, and keep `HANDOFF.md` focused on setup and next steps.
 ## 13. Ideas for later
 
 - Terrain from a Gazebo heightmap plus a SLAM map of the real site. Check access rules with the Forest Service or the UM research forest before planning a field test.
@@ -601,7 +582,6 @@ The maintainer is learning ROS, terminal work and C++, and is comfortable with P
 
 ## 14. Session 2026-12-02
 
-- Laptop distrobox "overlay not supported" issue: fixed.
 - Master debug text now forwards to `/rover/master_debug`; splitting the debug line hasn't been retested.
 - Heading work added `heading_fit.py` (6 tests passed), `heading_node.py`, `heading_sim.py`, `goal_node.py`, and `nav2_params_odom.yaml`.
 - `goal_node` has logging, 8 m hops, a give-up check and an odom watchdog. The watchdog is still UNTESTED.

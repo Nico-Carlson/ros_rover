@@ -243,7 +243,7 @@ ros2 node list
 pgrep -af 'gz sim|parameter_bridge|robot_state_publisher|ekf_node'
 ```
 
-Only after identifying the specific stale process, stop its PID with `kill <PID>`. Avoid broad `pkill -f` commands: they can match unrelated processes. Restart from a clean simulation for tests that compare positions; both EKFs initialize at `(0, 0)`.
+Only after identifying the specific stale process, use `kill` with its PID. Avoid broad process-name kills: they can match unrelated processes. Restart from a clean simulation for tests that compare positions; both EKFs initialize at `(0, 0)`.
 
 ## The bits that still need work
 

@@ -15,7 +15,7 @@ Nothing has driven autonomously. Two hardware problems are open as of 2026-12-03
 
 ## Stack
 
-- ROS 2 Jazzy + Gazebo Harmonic, Ubuntu 24.04 in a distrobox on Arch (Hyprland)
+- ROS 2 Jazzy + Gazebo Harmonic on Ubuntu 24.04
 - Hardware: Pi 5, 2x ESP32 (Arduino IDE, C++), RPLIDAR S2, GPS, IMU, ultrasonics (removed from the real rover for now; simulated)
 - Pi code in Python, firmware in C++
 - Parts (from listing titles, specs from memory, NOT verified): HC-SR04 ultrasonics (5 V echo needs level shifting for the ESP32), NEO-6M GPS
@@ -77,8 +77,8 @@ more to become active ("Managed nodes are active"). Gazebo runs server-only (no 
 
 - Point to point: RViz "2D Goal Pose".
 - Manual driving only when Nav2 has no goal: `ros2 run teleop_twist_keyboard teleop_twist_keyboard` (avoid `j`/`l`; `k` stops).
-- Stop: Ctrl+C in the launch terminal. Closing the Gazebo window does NOT stop the sim. If stuck:
-  `pkill -9 -f "gz sim"; pkill -9 -f parameter_bridge; pkill -9 -f robot_state_publisher; pkill -9 -f ekf_node`
+- Stop: Ctrl+C in the launch terminal. Closing the Gazebo window does NOT stop the sim. If a process remains, inspect it with
+  `pgrep -af 'gz sim|parameter_bridge|robot_state_publisher|ekf_node'`, confirm the specific PID, then use `kill` with that PID.
 - Start fresh before any test comparing positions (EKFs start at (0, 0)).
 - Log to a file when the output scrolls too fast: `ros2 launch rover_bringup sim_nav.launch.py 2>&1 | tee ~/sim_nav.log`, then
   `grep -i "abort\|fail\|occupied\|progress" ~/sim_nav.log | tail -20`
@@ -124,20 +124,16 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 - "Failed to make progress" mid-route: the behavior tree clears the local costmap and retries, usually recovering. Cause unknown (a stale costmap obstacle is a guess).
 - `yaw_goal_tolerance` is 3.14. The heading hypothesis behind it is UNSUPPORTED by testing.
 
-## Environment quirks
+## Environment notes
 
-- Login shell is fish, but ROS work happens in zsh (ROS has no fish setup script). Type `zsh` first.
-- zsh config is `~/.config/zsh/.zshrc` (ZDOTDIR), NOT `~/.zshrc`. `QT_QPA_PLATFORM=xcb` is set there so Gazebo/RViz run through XWayland.
-- Hyprland custom settings go in `~/hakuspace-control/hyprland-custom.lua`, never `config.lua` (`xwayland.force_zero_scaling = true` keeps RViz sharp at 0.67 scale).
-- Do NOT set `QT_SCALE_FACTOR` (black flashing in RViz).
-- `ModuleNotFoundError: rclpy` means ROS is not sourced in that terminal: use zsh.
+- `ModuleNotFoundError: rclpy` usually means ROS or the workspace setup file has not been sourced in that terminal.
 - RViz started by hand needs `--ros-args -p use_sim_time:=true` (`sim_nav` handles this).
 - With Fixed Frame `map`, odom-attached things shake (map -> odom follows noisy sim GPS). Use `odom` to watch driving, `map` only to click boundary points.
 
 ## Workflow gotchas
 
 - Edit a package, then `colcon build --packages-select <pkg>` from `~/rover_ws`, then launch.
-- New package: open a new terminal (or `source ~/.config/zsh/.zshrc`).
+- New package: open a new terminal or source the ROS and workspace setup files again.
 - Every new script goes in `install(PROGRAMS ...)` in `rover_bringup/CMakeLists.txt` and needs `chmod +x`.
 - After editing a xacro, build BEFORE testing it with `xacro` or `gz sdf` (`$(find ...)` reads the installed copy).
 - Xacro macros must be defined above the lines that call them.
@@ -159,7 +155,7 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 
 ## Pi (hardware) quick reference
 
-- Pi 5, hostname `roverpi-desktop`, user `rover-pi`, Ubuntu 24.04 + ROS 2 Jazzy, workspace `~/rover_ws` (old one: `~/rover_ws_old`). Run ROS commands in zsh (`zsh`). The laptop's user is different, and a
+- Pi 5, hostname `roverpi-desktop`, user `rover-pi`, Ubuntu 24.04 + ROS 2 Jazzy, workspace `~/rover_ws` (old one: `~/rover_ws_old`). Source ROS and the workspace in the shell used for each command. A
   `/dev/ttyAMA0: No such file` error means the command ran on the laptop, not the Pi.
 - Recent phone-hotspot address: `172.20.10.4` (may change). SSH as `rover-pi`; see `HANDOFF.md` for the connection command. The password is not saved in project notes.
 - Ports: `/dev/ttyAMA0` master ESP (header UART0), `/dev/ttyAMA2` sensor ESP (uart2 overlay), `/dev/ttyUSB0` RPLIDAR adapter. Only one program can read a port at a time (close picocom before the bridge).
@@ -264,7 +260,7 @@ Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` 
 - Throttle controller and brake driver model numbers; which supply each part sits on (36 to 42 V pack versus parts rated 27 to 30 V); an emergency cut-off.
 - Is the battery divider right? `/battery_voltage` reads 40.3 V; compare with a multimeter.
 - Why does the RPLIDAR report health status 2 with the head still, and why does the Pi log undervoltage with it plugged in? Next checks: 5 V at the LIDAR power cable under load, a different micro-USB power cable, then suspect the unit.
-- Launch on the Pi: `hardware.launch.py` ran once with the real ports (2026-12-03) but still lacks the RPLIDAR driver and a Nav2 params file without the range layer.
+- Launch on the Pi: `hardware.launch.py` ran once with the real ports (2026-12-03). It already defaults to `nav2_params_hardware.yaml` without the range layer; the RPLIDAR driver is still missing, so the launch has not been validated end to end.
 
 ## Workspace layout
 
