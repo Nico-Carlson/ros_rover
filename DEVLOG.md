@@ -2,7 +2,7 @@
 
 Full project history, decisions and instructions, organized for a new reader. `NOTES.md` is the one-page
 current-state sheet; keep both up to date. To start a new chat, paste this file plus the file being edited
-(for firmware also `protocol/SPEC.md` and `protocol/cpp/protocol.h`). Last updated 2026-11-19 (evening).
+(for firmware also `protocol/SPEC.md` and `protocol/cpp/protocol.h`). Last updated 2026-12-03.
 
 How to read the labels: **PLACEHOLDER** = a guess, replace with a real value. **UNTESTED ON HARDWARE** = only run
 on the PC or in the sim. **GUESS** / **from memory** / **read from code** say how a claim was obtained. Anything
@@ -14,16 +14,15 @@ An autonomous Ackermann rover for forest navigation (data collection for another
 Modes: (1) navigate to a GPS pin avoiding obstacles, (2) roam inside a drawn boundary, (3) get unstuck (skipped for
 now). Mapping is secondary.
 
-| Area                                  | State                                                                                                                                                                  |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Simulation and navigation stack       | Done in Gazebo only: robot model, obstacle world, dual EKF, rf2o LIDAR odometry, scan gating, Nav2, roaming, control panel. Never run on the Pi.                       |
-| Pi workspace                          | Built on the real Pi 2026-11-19 (fresh clone of `serial-protocol`, rf2o, rosdep, rover_description, rover_bringup). See 7.5.                                           |
-| Pi <-> ESP serial protocol and bridge | Tested on the PC with socat. MASTER link verified on the real Pi 2026-11-19 (MODE in, CMD out, auto steering moves the servo). Sensor ESP not yet connected to the Pi. |
-| ESP32 firmware (master and sensor)    | Written. Bench-tested 2026-11-12 (RC, failsafe, safety link, MPU6050, outputs) and 2026-11-19 (lift interlock in manual, Pi link, auto steering).                      |
-| Open firmware blocker                 | None. Auto-mode lift interlock, auto throttle/reverse/brake from `CMD`, and `STEER_AUTO_SIGN` direction not yet recorded (see 8.5, 10).                                |
-| Missing for real navigation           | Sensor ESP -> Pi link (IMU, GPS, LIFT, BAT), working GPS, RPLIDAR driver, a heading source for GPS fusion, hardware Nav2 params tuned, field testing.                  |
-
-Read next: section 10 (open questions) and section 11 (next steps).
+| Area                                                                | State                                                                                                                                                                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Simulation and navigation stack                                     | Done in Gazebo only: robot model, obstacle world, dual EKF, rf2o LIDAR odometry, scan gating, Nav2, roaming, control panel. Never driven on the real rover.                                                      |
+| Pi workspace                                                        | Built 2026-11-19. 2026-12-03: pulled 3 more `serial-protocol` commits and rebuilt `rover_bringup` (rebuild inferred from `/rover/master_debug` appearing). `sllidar_ros2` copied into `src/`, builds, untracked. |
+| Pi <-> ESP serial protocol and bridge                               | Both links verified on the real Pi: master on `/dev/ttyAMA0` (2026-11-19), sensor on `/dev/ttyAMA2` (2026-12-03: LIFT, BAT, IMU). GPS gives no data (parked).                                                    |
+| ESP32 firmware (master and sensor)                                  | Written and bench-tested (2026-11-12, 2026-11-19). Sensor sketch `LIFT`, `BAT`, `IMU` verified through the Pi 2026-12-03. Master debug-forwarding change is pulled but not flashed.                              |
+| Open blockers                                                       | Firmware: none. Hardware: RPLIDAR S2 reports an internal error and the head never spins (no `/scan`); Pi logged undervoltage with the LIDAR plugged in. See 15.                                                  |
+| Missing for real navigation                                         | Working RPLIDAR plus its driver in `hardware.launch.py`, working GPS, a heading source for GPS fusion, auto-mode tests, hardware Nav2 params tuned, field testing.                                               |
+| Read next: section 10 (open questions) and section 11 (next steps). |
 
 ## 2. Hardware and stack
 
@@ -393,7 +392,7 @@ There is no `DANGER` message (decided 2026-11-17): a Pi stop is `CMD` with speed
     `autonomous` false). `/cmd_vel` -> `CMD` at 20 Hz through the master only; a `/cmd_vel` older than 0.5 s, or non-finite, sends speed 0.
 - Launch files (PC-tested with no rover): `control.launch.py` (laptop: RViz with the saved `rover.rviz` plus the panel, `use_sim_time` false). `hardware.launch.py` (Pi): `esp_bridge` (arguments `master_port` and
   `sensor_port`; rerun 2026-11-17 on socat cables, esp_bridge opens both ports, then on timers 5/10/17/21/25 s `lidar_odom`, `ekf`, `nav2`, `boundary_canvas`, `roam`, all `use_sim_time` false.
-  `boundary_canvas` and `roam` run on the Pi because the canvas saves `boundary.yaml` and roam reloads it from the same folder. NOT yet run with the real ports. Still missing from it: the RPLIDAR S2 driver (`/scan`, frame `lidar_link`).
+  `boundary_canvas` and `roam` run on the Pi because the canvas saves `boundary.yaml` and roam reloads it from the same folder. Run once on the Pi with the real ports on 2026-12-03 (no goal sent; output not captured, reported no errors; the laptop saw all its topics, so the network and `ROS_DOMAIN_ID` match). Still missing from it: the RPLIDAR S2 driver (`/scan`, frame `lidar_link`).
 
 ### 7.4 Testing the bridge on the PC (no ESP needed)
 
@@ -571,21 +570,20 @@ roughly HDOP x 2.5 to 5 m, GUESS).
 limit and eco settings, battery sag, gearing, the large 0.159 m wheel radius). Torque follows current, so check the controller's limit first. Autonomous speed commands are open loop: Nav2 `vx_max` 0.65 maps to about 1.4 V on the DAC, and below about 0.3 m/s the voltage is probably under the controller's activation point
 (GUESS); it needs a speed-vs-DAC calibration.
 
-## 10. Open questions and known issues
-
 Hardware and firmware
 
-- Auto steering: positive z steered left, as expected (recalled from the 2026-11-19 bench, not written down then), so `STEER_AUTO_SIGN` is unchanged. Still to do: record the swing angle and measure the real max steer angle.
+- Auto steering: positive z steered left, as expected (recalled from the 2026-11-19 bench, not written down then), so `STEER_AUTO_SIGN` is unchanged. The swing angle was never recorded and the real max steer angle was never measured (skipped 2026-12-03 by choice). Confirm the direction on the next bench session and write it down.
 - Auto-mode lift interlock (lift up with `CMD` active must block throttle) and the stale-link hold decision (8.6).
-- Sensor ESP -> Pi link (UART2 `/dev/ttyAMA2` planned; sensor wire pins and header pins unchecked); until then `/lift_down` is false and `scan_gate` blocks all scans.
-- Sensor sketch `IMU` and `GPS` lines are written but mostly unverified. Bench checks needed: IMU axis mapping (move the rover by hand and note which of gx, gy, gz responds and its sign; yaw left should give positive gz), gyro near 0 and accel magnitude near 9.8 at rest, the 13 deg mounting offset not applied to the IMU line, GPS wire pins, whether the module sends `$GPGGA` or `$GNGGA`, whether `TinyGPSCustom` fires once per fix, and the real baud rate.
-- 2026-11-19 bench: yaw sign verified (left turn by hand gives gz up to +0.34 rad/s; gx, gy stay under 0.09, consistent with the board's tilt leaking into them). Assumes the turn was left (counterclockwise). Mounting tilt still not applied to the IMU line.
-- GPS: no bytes arrive on any tried pin (8.3); parked.
+- Sensor ESP -> Pi link: VERIFIED 2026-12-03. The sensor sketch uses `Serial` (UART0, GPIO 1/3) for the Pi, wired to Pi UART2 (`/dev/ttyAMA2`). The Pi header pins were not individually checked (GUESS: GPIO 4/5, header pins 7/29).
+- IMU (verified 2026-12-03): 50.003 Hz, std dev 0.00004 s, gyro at rest within +-0.002, left turn gives positive z. Accel magnitude at rest is about 11.3 where 9.8 is expected (about 15% high; check the range/scale setting in the sketch). The mounting tilt is still not applied to the `IMU` line.
+- `/lift_down` follows the lift (verified 2026-12-03). `/battery_voltage` reads 40.3 V; NOT compared with a multimeter (divider scale is still a PLACEHOLDER).
+- GPS: no bytes arrive on any tried pin (8.3); the module is parked as a known problem.
+- RPLIDAR S2: NOT WORKING (2026-12-03). `sllidar_ros2` (copied from `~/rover_ws_old/src`, builds in 24 s, launch `sllidar_s2_launch.py frame_id:=lidar_link`; vendor defaults `/dev/ttyUSB0`, 1000000 baud, `DenseBoost`) reads the S/N, firmware 1.02 and hardware rev 18, but the unit reports health status 2 (internal error) on every start, including after power cycles, and the head never spins. A software reset (`A5 40`) works (the unit replies `RP S2 LIDAR System.`) but does not clear it. The adapter has two micro-USB ports (power from the rover's 5 V converter, data to the Pi); its light only turns green with the data cable in the Pi. NOT done: power-only test result, 5 V measurement at the LIDAR power cable, a different power cable. Cause unknown (guesses: motor not getting power, or a faulty unit).
+- Pi undervoltage: `sudo dmesg` showed `Undervoltage detected!` repeating every couple of seconds while the LIDAR was plugged in; the Pi or LIDAR also powered off when it was replugged. Cause unknown; the LIDAR power path is the main suspect (GUESS).
 - Brake actuator connected to the lever, lift speed, the throttle controller and brake driver model numbers, supplies and over-voltage risks, an emergency cut-off, the transmitter-loss brake delay of up to about 1 s (acceptable?).
 - RPLIDAR variant (30 m or 18 m), exact ultrasonic model, real GPS antenna position (needs a mast out of the LIDAR plane), real mass, clearance and sensor positions; the DIHOOL lift travel versus the xacro; do the wheels sit outside the chassis.
-- RPLIDAR driver: check whether `sllidar_ros2` in `~/rover_ws_old/src` still builds and supports the S2 (UNVERIFIED that it exists or works).
-- Pi: CPU load at runtime (rf2o, MPPI, Smac's 29 s configure, SLAM if used), whether EKF update-rate warnings repeat, `dialout` group membership never explicitly checked (picocom and the bridge worked).
-- The serial baud (115200 works on the master link) and the 350 ms safety link timeout are placeholders.
+- Pi: CPU load at runtime (rf2o, MPPI, Smac's 29 s configure, SLAM if used) was not measured when `hardware.launch.py` ran; whether EKF update-rate warnings repeat; `dialout` group membership never explicitly checked (picocom and the bridge worked).
+- The serial baud (115200 works on both links) and the 350 ms safety link timeout are placeholders.
 
 Localization and navigation
 
@@ -605,15 +603,15 @@ Localization and navigation
 
 ## 11. Next steps (in order)
 
-1. Record the auto steering result (direction, swing) and fix `STEER_AUTO_SIGN` if needed.
-2. Sensor ESP to the Pi on UART2 (`/dev/ttyAMA2`): wire it, then run `esp_bridge` with both real ports; check `/lift_down` and `/battery_voltage`, then `IMU` (and `GPS` once wired).
-3. Run `hardware.launch.py` with the real port names, `DEBUG_PRINT` 0.
+1. RPLIDAR: measure 5 V at its power cable under load, try another micro-USB power cable, and recheck the power-only behavior. If health status stays 2, treat the unit as faulty. Once it reports status 0, confirm `/scan` and the frame `lidar_link`, then add the driver to `hardware.launch.py`.
+2. Pi undervoltage: find the cause (`sudo dmesg | grep -i voltage` with and without the LIDAR; check the converter, cable gauge and connectors).
+3. Rover on blocks, motor supplies off: run `hardware.launch.py`, confirm `/cmd_vel` becomes the right `CMD` lines at the master, record the steering direction and swing. Flash the master with the debug-forwarding change (`DEBUG_PRINT 0`).
 4. Auto-mode lift interlock test and the stale-link hold decision (8.6).
 5. Auto throttle / reverse / brake from `CMD` on blocks, motor supplies staged one at a time; speed-vs-DAC calibration.
 6. Measure the real max steer angle; brake on the lever; lift speed.
-7. RPLIDAR driver (check the old `sllidar_ros2`), heading estimate (section 10), BAT divider check, Pi CPU checks.
-8. GPS wiring (no bytes arrive, 8.3), then the IMU mounting offset decision (13 deg roll, about 12 deg pitch if the rover was level) and accel scale check.
-9. Merge `serial-protocol` and tag `serial-protocol-v1` once steps 1 to 4 pass.
+7. Compare `/battery_voltage` with a multimeter; check the accel scale (11.3 vs 9.8); decide on the IMU mounting offset.
+8. GPS wiring (parked), then recorded GPS data, then the heading estimate with real data. Do not run `goal_node` on the real rover until the earlier steps pass.
+9. Merge `serial-protocol` and tag `serial-protocol-v1` once steps 3 and 4 pass.
 10. Later: stuck detector, roaming aborts, inflation-slider retest.
 
 ## 12. Working agreements (for any assistant working with the maintainer)
@@ -635,57 +633,41 @@ Localization and navigation
 - Laptop distrobox "overlay not supported" error: resolved.
 - `serial-protocol`: added master debug forwarding to `/rover/master_debug` and split the master debug line (split not retested).
 - `heading-estimate` branch: `heading_fit.py` (6 tests passed), `heading_node.py`, `heading_sim.py`, `goal_node.py`, `nav2_params_odom.yaml`.
-- Check `git status` and push: latest `goal_node` changes (logging, 8 m hops, give-up check, odom watchdog) are not committed. Watchdog is UNTESTED.
+- `goal_node` changes (logging, 8 m hops, give-up check, odom watchdog) are committed and pushed on `heading-estimate` (checked 2026-12-03). The watchdog is still UNTESTED.
 - Sim: 20 m hops failed to plan; 8 m worked. Pin run NOT successful: LIDAR saw nothing (all rays inf), odom froze near y=21 while wheel odom reached y=58.
 - Do not run `goal_node` on the real rover yet. Field tests need LIDAR-visible objects along the route (not a large clear area).
 - Next: GPS wiring (no bytes arriving).
 
-## 15. Next session checklist
+## 15. Session 2026-12-03 (results)
 
-Goal: GPS sending data, sensor ESP talking to the Pi. NO autonomous driving this session.
+Goal was GPS plus the sensor link. GPS was skipped (module problems, parked). No autonomous driving.
 
-### Safety setup
-- [ ] Never have ESP USB and its Pi UART wires connected together
-- [ ] Reseat loose connectors (MPU6050, lift, ch5)
+Verified:
 
-### A. GPS wiring (no bytes arrived 2026-11-19)
-- [ ] Trace both signal wires; write down the actual ESP pins
-- [ ] Module TX goes to ESP RX (sketch last had RX 33 / TX 35; pin map in 8.7 may be stale)
-- [ ] Power on: measure module VCC to GND
-- [ ] Measure module TX to GND (idle should be about 3 V)
-- [ ] Power off: continuity from module TX to the ESP RX pin, and GND to GND
-- [ ] Match sketch pin defines to the wiring, flash, check that characters arrive
-- [ ] Note whether sentences start `$GPGGA` or `$GNGGA` (sketch assumes GP)
-- [ ] Outdoors: wait for a fix
+- Sensor ESP -> Pi on `/dev/ttyAMA2`: `picocom` showed clean `IMU` and `LIFT` lines with checksums; `esp_bridge` opened both real ports.
+- `/lift_down` follows the lift. `/imu` 50.003 Hz, gyro at rest within +-0.002, left (counterclockwise) turn gives positive z. `/battery_voltage` publishes (40.3 V, multimeter check pending).
+- Pi pulled 3 `serial-protocol` commits (fast-forward) and `hardware.launch.py` ran with the real ports; the laptop saw all Pi topics. `/scan` was listed only because Nav2 and rf2o subscribe to it.
 
-### B. Sensor ESP to Pi (`/dev/ttyAMA2`)
-- [ ] Find the sensor sketch's Pi TX/RX pins and confirm the Pi UART2 header pins before wiring
-- [ ] Wire TX to RX, RX to TX, common GND
-- [ ] On the Pi: `git fetch`, `git switch heading-estimate`, `git pull`, build `rover_bringup`
-- [ ] Master flashed with `DEBUG_PRINT 0`
-- [ ] Rover still at power-up (gyro bias takes about 2 s)
-- [ ] Run `esp_bridge` with `master_port:=/dev/ttyAMA0 sensor_port:=/dev/ttyAMA2`
-- [ ] `/lift_down` true with lift down, false with lift up
-- [ ] `/battery_voltage` matches the multimeter
-- [ ] `/imu`: about 50 Hz, accel about 9.8 at rest, gyro near 0, left turn gives positive z
-- [ ] `/gps/fix` publishes outdoors
+Not verified: the output of `hardware.launch.py` was not captured; whether `control.launch.py` opened RViz on the laptop was not reported; whether the `rover_bringup` rebuild finished cleanly was not seen.
 
-### C. Record GPS data (if A and B pass)
-- [ ] `ros2 bag record /gps/fix /imu` with the rover still outdoors for 10 minutes
-- [ ] Second recording while moving it along a known straight line (manual, safe area)
-- [ ] Note the location, sky/tree cover and satellite count
+RPLIDAR and power: see section 10 (not working, health status 2, head does not spin; Pi undervoltage). Commands that worked: `sllidar_ros2` build, the `A5 40` reset over `/dev/ttyUSB0` at 1000000 baud. `src/sllidar_ros2` is untracked vendor code in the Pi's workspace.
 
-### D. If time remains
-- [ ] Check whether `sllidar_ros2` in `~/rover_ws_old/src` builds and publishes `/scan`
-- [ ] Measure the max steering angle
+Repo: `DEVLOG.md` committed and pushed from the Pi; laptop `heading-estimate` clean and in sync with origin.
 
-### Before leaving the rover
-- [ ] Write results here, including what failed
-- [ ] Commit and push from whichever machine changed
+## 16. Next session checklist
 
+Handoff, in priority order (the project owner is leaving the project):
 
-2026-12-03 results. Sensor ESP -> Pi link VERIFIED on /dev/ttyAMA2 (sensor Serial/UART0, GPIO 1/3, 115200). Bridge opened both ports. /lift_down follows the lift. /battery_voltage reads 40.3 V (multimeter check pending). /imu 50.003 Hz, std dev 0.00004 s, gyro at rest within ±0.002, left turn gives positive z. Accel magnitude at rest about 11.3 vs 9.8 (about 15% high, scale or range setting to check). Pi pulled serial-protocol (3 commits); rover_bringup rebuild not confirmed; master_serial.ino change not flashed. GPS parked (module problems, no bytes 2026-11-19). Sections A and C skipped.
+- [ ] RPLIDAR power and unit check (section 11, step 1), then the driver in `hardware.launch.py` with `frame_id:=lidar_link`
+- [ ] Pi undervoltage cause
+- [ ] Record the auto steering direction and swing; measure the max steer angle
+- [ ] Auto-mode lift interlock test, then auto throttle/reverse/brake on blocks
+- [ ] Flash the master with the debug-forwarding change; then merge and tag `serial-protocol-v1`
+- [ ] Battery divider vs multimeter; accel scale
+- [ ] GPS wiring (parked)
 
-Handoff notes (2026-12-03, last day on the project). NOT DONE, in priority order: (1) STEER_AUTO_SIGN and the max steering angle were never recorded. Check both before ANY autonomous driving, since a wrong sign steers the wrong way. (2) The goal_node changes on the laptop's heading-estimate branch may be uncommitted (watchdog UNTESTED); check git status on the laptop. (3) Battery divider unverified against a multimeter. (4) Accel reads about 15% high. (5) GPS module is a known problem, parked. (6) Master firmware change (master_serial.ino, debug forwarding) is pulled but not flashed. (7) Merge and tag serial-protocol-v1 once the auto-mode lift interlock test passes.
+Safety:
 
-(2) goal_node changes are committed and pushed on heading-estimate (checked 2026-12-03). The odom watchdog is still UNTESTED.
+- [ ] Never have an ESP's USB cable and its Pi UART wires connected together
+- [ ] Motor supplies off, or the rover on blocks, for any run that sends `/cmd_vel`
+- [ ] Commit and push from whichever machine changed, and write results here, including what failed

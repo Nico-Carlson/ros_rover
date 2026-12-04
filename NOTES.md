@@ -1,16 +1,17 @@
 # Rover Notes (quick reference)
 
 Current state of the project for people working on it. For the full history, decisions and step-by-step instructions (and what to
-paste into a new chat), see `DEVLOG.md`. For the public overview, see `README.md`. Last updated 2026-11-17.
+paste into a new chat), see `DEVLOG.md`. For the public overview, see `README.md`. Last updated 2026-12-03.
 
 ## What this is
 
 Autonomous Ackermann rover for forest navigation (data collection for another school's camera project).
 Modes: (1) navigate to a GPS pin avoiding obstacles, (2) roam inside a boundary, (3) get unstuck (skipped for now). Mapping is secondary.
 
-The navigation stack is tested in the Gazebo sim only. The ESP32 firmware and the Pi serial bridge exist: the bridge is tested on the PC with
-virtual serial cables, and the firmware was bench-tested on the real rover (see "Firmware and bench notes"). The rover is mostly working on the
-bench, with one open issue: the lift's limit switches (the "lift not down" interlock). Until it is fixed the master will not drive.
+The navigation stack is tested in the Gazebo sim only. The ESP32 firmware and the Pi serial bridge now run on the real rover: both ESP32 links to the
+Pi (master on `/dev/ttyAMA0`, sensor on `/dev/ttyAMA2`) are verified, the firmware was bench-tested, and the lift interlock is fixed (manual mode).
+Nothing has driven autonomously. Two hardware problems are open as of 2026-12-03: the RPLIDAR S2 reports an internal error and its head never spins
+(so there is no `/scan`), and the Pi logged undervoltage warnings. The GPS module is parked (no data). See `DEVLOG.md` section 15 for the session results.
 
 ## Stack
 
@@ -37,20 +38,31 @@ Firmware and the Pi link:
 
 - Plain UART serial between the Pi and the two ESP32s (text lines with a checksum; `protocol/SPEC.md` is the source of truth) replaced micro-ROS, which lagged
   badly in the old build (cause never found). Both sketches (`firmware/master_serial`, `firmware/sensor_serial`) are written and the pure logic is tested on the PC.
-- Real rover so far (bench, 2026-11-12): RC pulses measured, receiver failsafe set (loss of the transmitter brakes), sensor-to-master safety link works, tilt sensor calibrated,
-  and the motor, brake, steering, lift and reverse-relay outputs were tested with the wheels off the ground. NOT done: brake connected to the lever, `STEER_AUTO_SIGN`, the Pi link, GPS.
-- Pi side (PC-tested with socat, UNTESTED ON HARDWARE): `esp_bridge` handles `/cmd_vel` -> `CMD`, and `LIFT`, `BAT`, `MODE`, `IMU`, `GPS` -> topics. The sensor sketch does NOT send `IMU`
-  or `GPS` yet. `hardware.launch.py` (Pi) and `control.launch.py` (laptop) exist.
-- Open blocker: the master's `lift_nd` (lift not down) stays 1 when the limit switch toggles, so the master will not drive. Details: DEVLOG 8.6.
+- Real rover, bench (2026-11-12): RC pulses measured, receiver failsafe set (loss of the transmitter brakes), sensor-to-master safety link works, tilt sensor calibrated,
+  and the motor, brake, steering, lift and reverse-relay outputs tested with the wheels off the ground.
+- Real Pi, master link (2026-11-19): `MODE` in, `CMD` out, `/rover/*` topics at a steady 10 Hz, auto steering moves the servo. The lift interlock was fixed and verified in manual mode.
+- Real Pi, sensor link (2026-12-03): sensor ESP `Serial` (UART0, GPIO 1/3) wired to Pi UART2 (`/dev/ttyAMA2`). `esp_bridge` opens both real ports. Verified: `/lift_down`
+  follows the lift; `/imu` 50.003 Hz (std dev 0.00004 s), gyro near 0 at rest, left turn gives positive z. `/battery_voltage` reads 40.3 V but was NOT checked against a multimeter.
+  Accel magnitude at rest is about 11.3 where 9.8 is expected (about 15% high; scale or range, unchecked).
+- `hardware.launch.py` was run once on the Pi with the real ports (2026-12-03, no goal sent, output not captured; reported no errors). The laptop saw all Pi topics, so the
+  network and `ROS_DOMAIN_ID` match. There was no `/scan` because no LIDAR driver is in the launch.
+- NOT done: auto throttle/reverse/brake from `CMD`, the auto-mode lift interlock test, the swing angle and real max steer angle, brake on the lever, speed-vs-DAC calibration, GPS.
+
+Open hardware problems (2026-12-03):
+
+- RPLIDAR S2: the driver (`sllidar_ros2`, copied from `~/rover_ws_old/src`, builds) reads the serial number, firmware 1.02 and hardware rev 18, but the unit reports health status 2
+  (internal error) on every start and the head never spins. A software reset (`A5 40`) works but does not clear it. Cause unknown (guesses: motor not getting power, or a faulty unit).
+- Pi undervoltage: `dmesg` showed `Undervoltage detected!` repeating while the LIDAR was plugged in. Cause unknown. Possible link to the LIDAR power path, not confirmed.
+- GPS: no bytes arrive on any tried pin; the module is parked as a known problem.
 
 Open:
 
 - Stuck detector + recovery: skipped for now (decided); the roaming branch was merged without it.
 - Sliders reading real values at startup (they start at values hard-coded in `control_panel.py`).
 - Behavior when `/scan_filtered` goes silent (Nav2 would look like "no obstacles").
-- Real heading source for GPS fusion on hardware (the sim IMU is a perfect compass).
+- Real heading source for GPS fusion on hardware (the sim IMU is a perfect compass). A design and `heading-estimate` branch code exist (see DEVLOG section 10 and 14); none of it has run on hardware.
 - Realistic sim IMU noise; tune covariances against real data.
-- Hardware: lift interlock bug, IMU/GPS in the sensor sketch, remaining output tests, the Pi link, RPLIDAR driver, field testing.
+- Hardware: the problems above, the auto-mode tests, the RPLIDAR driver in `hardware.launch.py`, field testing.
 
 ## Run it (sim)
 
@@ -145,12 +157,25 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
 - If `us_to_range` is not running, short obstacles silently vanish from the costmaps.
 - `ros2 topic echo` truncates arrays to 128 entries: use `--truncate-length 0` (count rays with `grep -o inf | wc -l`).
 
+## Pi (hardware) quick reference
+
+- Pi 5, hostname `roverpi-desktop`, user `rover-pi`, Ubuntu 24.04 + ROS 2 Jazzy, workspace `~/rover_ws` (old one: `~/rover_ws_old`). Run ROS commands in zsh (`zsh`). The laptop's user is different, and a
+  `/dev/ttyAMA0: No such file` error means the command ran on the laptop, not the Pi.
+- Ports: `/dev/ttyAMA0` master ESP (header UART0), `/dev/ttyAMA2` sensor ESP (uart2 overlay), `/dev/ttyUSB0` RPLIDAR adapter. Only one program can read a port at a time (close picocom before the bridge).
+- Pi-side checks: `picocom -b 115200 /dev/ttyAMA2` shows the sensor lines; `sudo dmesg | tail` needs sudo; `pinctrl` is not installed.
+- Run the bridge alone: `ros2 run rover_bringup esp_bridge.py --ros-args -p master_port:=/dev/ttyAMA0 -p sensor_port:=/dev/ttyAMA2`. Or the full launch:
+  `ros2 launch rover_bringup hardware.launch.py master_port:=/dev/ttyAMA0 sensor_port:=/dev/ttyAMA2` (starts the bridge, then rf2o, EKF, Nav2, canvas and roam on timers; `roam` sends no goals until `/start_patrol` is called).
+- RViz and the panel run on the laptop: `ros2 launch rover_bringup control.launch.py`.
+- LIDAR: `ros2 launch sllidar_ros2 sllidar_s2_launch.py frame_id:=lidar_link` (vendor defaults: `/dev/ttyUSB0`, 1000000 baud, `DenseBoost`; the default `frame_id` is `laser`, which the model does not use).
+  The adapter has two micro-USB ports: power from the rover's 5 V converter, data to the Pi's USB port.
+- Never have an ESP's USB cable and its Pi UART wires connected at the same time.
+
 ## Firmware and bench notes
 
 - Layout: `protocol/` is NOT a ROS package (`protocol.py`, `bridge.py`, `kinematics.py`, `cpp/`, tests). `firmware/master_serial/` and `firmware/sensor_serial/` hold COPIES of the `protocol/cpp/` files
   they need; re-copy after any change.
 - Tests: `cd ~/rover_ws/protocol && python3 -m pytest -q` (run from inside `protocol/`). C++: `cd ~/rover_ws/protocol/cpp && g++ -Wall -o test_protocol test_protocol.cpp protocol.cpp watchdog.cpp drive.cpp reverse_guard.cpp mode_switch.cpp brake.cpp tilt.cpp safety_link.cpp && ./test_protocol | grep FAIL`
-  (no output = pass). 
+  (no output = pass).
 - Each sketch has a `FILL IN` block at the top for pins, pulse ranges and thresholds. `ENABLE_OUTPUTS` 0 in the master means no motor pin is touched.
 - USB and the Pi link share UART0: unplug the Pi to flash, and set `DEBUG_PRINT` to 0 before wiring the Pi.
 - RC pulses measured 2026-11-12 (us): steer ch1 983 / 1511 / 2051 (left / rest / right); throttle+brake ch2 1001 (full throttle) / 1554 rest / 2061 (brake); lift ch6 983 down / 1515 / 2048 up; mode ch5 982 / 1514 / 2048
@@ -159,12 +184,14 @@ valid checksums: `LIFT,1,0*16`, `MODE,1,0,0,0*02`, `IMU,0.10,0.00,9.81,0.000,0.0
   (verified, under 1 s), ch7 set to about 980. Mode ch5 drops to the dead zone, which is manual, so a lost transmitter can never leave the rover in autonomous.
 - Safety link (sensor to master, pins 16/17, one way, shared ground): 4-byte packet at 10 Hz (magic, sequence, flags, CRC-8). Flags: danger, warning, lift not down. Danger and warning hold until the next good packet.
   Danger stops and brakes AUTONOMOUS driving only; manual ignores it. Stale (350 ms, PLACEHOLDER) only shows in the debug line. "Lift not down" defaults to true (fail-safe) and forces throttle 0 and brake on in
-  manual and auto; see the open blocker above.
+  manual and auto. The earlier interlock bug is fixed (2026-11-19, manual mode); the auto-mode interlock is untested.
 - Tilt sensor: the MPU6050 is mounted upside down about the X axis, so the Y and Z signs are flipped and level offsets are applied in the sensor sketch's `FILL IN` block.
 - Bridge topics: `/lift_down`, `/battery_voltage`, `/rover/autonomous`, `/rover/danger`, `/rover/warning`, `/rover/brake`, `/rover/esp_link_ok`, `/imu`, `/gps/fix`. `/cmd_vel` -> `CMD` at 20 Hz through the master.
   The bridge exits at startup if either serial port is missing.
-- 2026-11-19: sensor sketch now sends IMU (50 Hz) and GPS (per GGA). Compiles, UNTESTED ON HARDWARE. Bench-check axis mapping and GPS pins/talker prefix (details in DEVLOG 8.3 and 10).
-- 2026-11-19: lift interlock fixed and verified on the bench (manual). Sensor pins verified. Auto mode untested.
+- 2026-11-19: lift interlock fixed and verified on the bench (manual mode). Sensor pins verified. Auto-mode interlock untested.
+- 2026-11-19: sensor sketch sends IMU (50 Hz), LIFT (10 Hz), BAT (1 Hz) and GPS (per GGA). Verified on the Pi 2026-12-03: LIFT, BAT, IMU. GPS still gives no data.
+- Auto steering: positive `CMD` turn rate steered left (recalled from the 2026-11-19 bench, not written down then), so `STEER_AUTO_SIGN` is unchanged. The swing angle and real max steer angle are NOT measured.
+- Master firmware: the debug forwarding change in `master_serial.ino` (to `/rover/master_debug`) is in the repo but NOT flashed to the master yet.
 
 ## Frames and rules
 
@@ -189,38 +216,38 @@ Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` 
 
 ## Placeholders (replace with real values)
 
-| Item                                                    | Value                                                      | Status                                                           |
-| ------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| Wheelbase, wheel radius/width, chassis L x W x H        | 0.686, 0.15875/0.1016, 1.118 x 0.562 x 0.457               | measured                                                         |
-| Track width                                             | 0.559                                                      | measured, nearly equal to chassis width, recheck                 |
-| Ultrasonic mounting height                              | 0.0762 m above the wheel tops                              | measured                                                         |
-| Total mass                                              | ~30 kg                                                     | placeholder (xacro `chassis_mass` 24.0)                          |
-| Ground clearance                                        | 0.08                                                       | placeholder                                                      |
-| Max steer angle                                         | 0.7 rad                                                    | placeholder                                                      |
-| `minimum_turning_radius`                                | 0.8                                                        | derived from the placeholder steer angle                         |
-| MPPI speeds                                             | `vx_max` 0.65, `vx_min` -0.45, `wz_max` 1.0                | untested guesses                                                 |
-| Goal tolerances                                         | `xy` 0.5, `yaw` 3.14                                       | tuned in the sim only                                            |
-| Costmap `inflation_radius`                              | 1.5                                                        | placeholder (old project); `cost_scaling_factor` 1.0             |
-| Lift platform mass/size/speed, `lift_travel`            | 5 kg / 0.4 x 0.4 m / 0.05 m/s / 1.2192 m                   | placeholder                                                      |
-| Sensor positions, ultrasonic angles/cone/range          | see xacro (ultrasonics: `us_side_y` 0.28, `us_angle` pi/4) | placeholder                                                      |
-| Sim GPS noise and covariance                            | 1.5 m / 2.25 m^2                                           | placeholder                                                      |
-| rf2o speed / yaw-rate variance                          | 0.01 / 0.01                                                | placeholder guesses                                              |
-| Scan gate `lift_timeout`, lift down threshold           | 1.0 s, 0.01 m                                              | placeholder                                                      |
-| `sim_nav` start delays                                  | 10, 15, 22, 25, 26, 30, 30 s                               | guesses                                                          |
-| `hardware.launch.py` start delays                       | 5, 10, 17, 21, 25 s                                        | guesses                                                          |
-| Nav2 footprint                                          | [0.902, +-0.33] to [-0.216, +-0.33]                        | derived from the xacro, depends on track width                   |
-| rf2o gate limits                                        | 1.5 m/s, 2.0 rad/s                                         | placeholder (generous guesses)                                   |
-| Extra sim trees                                         | `tree_5` to `tree_26`                                      | placeholder positions                                            |
-| Range layer (`phi`, thresholds, `clear_on_max_reading`) | 1.2, 0.2 / 0.8, true                                       | from memory, not tuned                                           |
-| Serial baud / safety link timeout                       | 115200 / 350 ms                                            | placeholder (timeout from the old firmware)                      |
-| Command timeout (master and `esp_bridge`) / mode timeout | 500 ms / 500 ms                                           | placeholder                                                      |
-| Reverse settle time                                     | 500 ms                                                     | placeholder                                                      |
-| Brake retract time                                      | 2000 ms                                                    | placeholder                                                      |
-| `esp_bridge` steering clamp                             | 30 deg                                                     | placeholder                                                      |
-| Drive full scale / stop band                            | 1.5 m/s / 0.05 m/s                                         | placeholder                                                      |
-| `gyro_variance` / `accel_variance` / `gps_uere`         | 0.0004 / 0.04 / 1.5                                        | placeholder (bridge parameters)                                  |
-| IMU / GPS / BAT / LIFT rates                            | 50 Hz / per new fix / 1 Hz / 10 Hz                         | placeholder                                                      |
-| RC pulse constants (throttle, brake, reverse)           | 1010 / 1500, 1900, 1700                                    | proposed from the 2026-11-12 measurements, confirm in the sketch |
+| Item                                                     | Value                                                      | Status                                                           |
+| -------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
+| Wheelbase, wheel radius/width, chassis L x W x H         | 0.686, 0.15875/0.1016, 1.118 x 0.562 x 0.457               | measured                                                         |
+| Track width                                              | 0.559                                                      | measured, nearly equal to chassis width, recheck                 |
+| Ultrasonic mounting height                               | 0.0762 m above the wheel tops                              | measured                                                         |
+| Total mass                                               | ~30 kg                                                     | placeholder (xacro `chassis_mass` 24.0)                          |
+| Ground clearance                                         | 0.08                                                       | placeholder                                                      |
+| Max steer angle                                          | 0.7 rad                                                    | placeholder                                                      |
+| `minimum_turning_radius`                                 | 0.8                                                        | derived from the placeholder steer angle                         |
+| MPPI speeds                                              | `vx_max` 0.65, `vx_min` -0.45, `wz_max` 1.0                | untested guesses                                                 |
+| Goal tolerances                                          | `xy` 0.5, `yaw` 3.14                                       | tuned in the sim only                                            |
+| Costmap `inflation_radius`                               | 1.5                                                        | placeholder (old project); `cost_scaling_factor` 1.0             |
+| Lift platform mass/size/speed, `lift_travel`             | 5 kg / 0.4 x 0.4 m / 0.05 m/s / 1.2192 m                   | placeholder                                                      |
+| Sensor positions, ultrasonic angles/cone/range           | see xacro (ultrasonics: `us_side_y` 0.28, `us_angle` pi/4) | placeholder                                                      |
+| Sim GPS noise and covariance                             | 1.5 m / 2.25 m^2                                           | placeholder                                                      |
+| rf2o speed / yaw-rate variance                           | 0.01 / 0.01                                                | placeholder guesses                                              |
+| Scan gate `lift_timeout`, lift down threshold            | 1.0 s, 0.01 m                                              | placeholder                                                      |
+| `sim_nav` start delays                                   | 10, 15, 22, 25, 26, 30, 30 s                               | guesses                                                          |
+| `hardware.launch.py` start delays                        | 5, 10, 17, 21, 25 s                                        | guesses                                                          |
+| Nav2 footprint                                           | [0.902, +-0.33] to [-0.216, +-0.33]                        | derived from the xacro, depends on track width                   |
+| rf2o gate limits                                         | 1.5 m/s, 2.0 rad/s                                         | placeholder (generous guesses)                                   |
+| Extra sim trees                                          | `tree_5` to `tree_26`                                      | placeholder positions                                            |
+| Range layer (`phi`, thresholds, `clear_on_max_reading`)  | 1.2, 0.2 / 0.8, true                                       | from memory, not tuned                                           |
+| Serial baud / safety link timeout                        | 115200 / 350 ms                                            | placeholder (timeout from the old firmware)                      |
+| Command timeout (master and `esp_bridge`) / mode timeout | 500 ms / 500 ms                                            | placeholder                                                      |
+| Reverse settle time                                      | 500 ms                                                     | placeholder                                                      |
+| Brake retract time                                       | 2000 ms                                                    | placeholder                                                      |
+| `esp_bridge` steering clamp                              | 30 deg                                                     | placeholder                                                      |
+| Drive full scale / stop band                             | 1.5 m/s / 0.05 m/s                                         | placeholder                                                      |
+| `gyro_variance` / `accel_variance` / `gps_uere`          | 0.0004 / 0.04 / 1.5                                        | placeholder (bridge parameters)                                  |
+| IMU / GPS / BAT / LIFT rates                             | 50 Hz / per new fix / 1 Hz / 10 Hz                         | placeholder                                                      |
+| RC pulse constants (throttle, brake, reverse)            | 1010 / 1500, 1900, 1700                                    | proposed from the 2026-11-12 measurements, confirm in the sketch |
 
 ## Open questions
 
@@ -231,11 +258,12 @@ Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` 
 - Does rf2o hold up on rough, cluttered forest terrain? Pi CPU cost of rf2o + Nav2 (S2 gives 3200 points per scan) and Smac's ~29 s configure are unmeasured.
 - Why rf2o spikes (scan timing?)
 - Stuck detector needs a second signal besides rf2o speed (rf2o fails in empty scenes and spikes).
-- Lift interlock bug (`lift_nd` stays 1), then the remaining output tests (brake on the lever, `STEER_AUTO_SIGN`, lift speed).
-- Where the GPS wires land on the sensor ESP and which pins to use; MPU6050 axis mapping and gyro bias for the `IMU` line.
+- Auto-mode lift interlock test, then the remaining output tests (brake on the lever, swing angle and max steer angle, lift speed, speed-vs-DAC calibration).
+- GPS: where the wires land on the sensor ESP, which pins to use, and why no bytes arrive (parked). IMU: the mounting offset decision (about 13 deg roll, about 12 deg pitch if the rover was level) and the accel scale (reads about 15% high).
 - Throttle controller and brake driver model numbers; which supply each part sits on (36 to 42 V pack versus parts rated 27 to 30 V); an emergency cut-off.
-- Pi UART names and `config.txt` overlays; 
-- Launch on the Pi: `hardware.launch.py` still lacks the RPLIDAR driver and a Nav2 params file without the range layer; it has not been rerun since it switched to `master_port` / `sensor_port`.
+- Is the battery divider right? `/battery_voltage` reads 40.3 V; compare with a multimeter.
+- Why does the RPLIDAR report health status 2 with the head still, and why does the Pi log undervoltage with it plugged in? Next checks: 5 V at the LIDAR power cable under load, a different micro-USB power cable, then suspect the unit.
+- Launch on the Pi: `hardware.launch.py` ran once with the real ports (2026-12-03) but still lacks the RPLIDAR driver and a Nav2 params file without the range layer.
 
 ## Repo layout
 
@@ -249,6 +277,8 @@ Ultrasonics: `/us/*` (5-ray scans) -> `us_to_range` (sim only) -> `/us_range/*` 
   - `scripts/`: `gps_covariance`, `odom_covariance`, `scan_gate`, `sim_lift_signal`, `boundary_canvas`, `roam`, `control_panel`, `us_to_range`, `esp_bridge`
 - `src/rf2o_laser_odometry`: cloned separately, git-ignored, NOT in this repo. Fetch:
   `cd ~/rover_ws/src && git clone -b ros2 https://github.com/MAPIRlab/rf2o_laser_odometry.git`, then `colcon build --packages-select rf2o_laser_odometry`
+- `src/sllidar_ros2`: the RPLIDAR driver, copied by hand from `~/rover_ws_old/src` into the Pi's `src/` (vendor code, not committed; consider git-ignoring it like rf2o). Builds; the LIDAR unit itself is faulty or underpowered.
+- Branches: `serial-protocol` (firmware, bridge, Pi link; not merged or tagged yet) and `heading-estimate` (heading fit, `goal_node`; pushed, watchdog untested, do not run on the real rover).
 - `protocol/` (not a ROS package): serial protocol (`protocol.py`, `bridge.py`, `kinematics.py`, `cpp/`) with its tests and `SPEC.md`
 - `firmware/master_serial/`, `firmware/sensor_serial/`: the two ESP32 sketches (compile with the Arduino IDE)
 - Measurements live as `xacro:property` values at the top of the xacro. Edit those, not the geometry.
